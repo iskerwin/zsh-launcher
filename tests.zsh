@@ -96,6 +96,20 @@ assert 'enter inserts without execution' 'sample ' "$inserted"
 selection=$'ctrl-y\nalias\tsample\tdesc\texpanded value\t\t\t\tsample'
 command_finder
 assert 'copy uses alias expansion' 'expanded value' "$(command cat -- "$tmp/copied")"
+# In the line editor: Esc leaves a half-typed command line as it was; Enter appends at the cursor, never runs.
+() {
+    local WIDGET=command_finder BUFFER='git commit -m "half' LBUFFER='git commit -m "half' RBUFFER='' accepted=0
+    zle() { [[ $1 == accept-line ]] && accepted=1; return 0; }
+    cf::context() { return 1; }  # not a known command path: the normal picker
+    selection=''
+    command_finder
+    assert 'zle cancel keeps the command line' 'git commit -m "half' "$LBUFFER$RBUFFER"
+    LBUFFER='echo ' BUFFER='echo '
+    selection=$'\ncommand\twork tables merge\t用已填表更新台账\t\t\t\t\twork tables merge '
+    command_finder
+    assert 'zle enter inserts a task without running it' 'echo work tables merge |0' "$LBUFFER|$accepted"
+    unfunction zle cf::context
+}
 # fzf older than 0.58: say so and bind nothing
 oldfzf=$(mktemp -d)
 print -r -- '#!/bin/sh
