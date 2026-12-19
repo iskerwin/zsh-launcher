@@ -457,6 +457,14 @@ for spec in 'net-ip|net-ip|' 'demo bills sort|demo bills sort |demo bills sort '
     command_finder
     assert "read only: $f[1]" "$f[3]" "$inserted"
 done
+# cf::group and cf::tag show no map, but still run what is declared read-only
+for launcher in 'cf::group net' 'cf::tag work-tools'; do
+    inserted='' ran=''
+    net-ip() { ran=net-ip; }
+    cf::fzf() { builtin print -r -- $'ctrl-x\ncommand\tnet-ip\t\t\t\t\t\tnet-ip'; }
+    ${(z)launcher}
+    assert "read only under $launcher" 'net-ip|' "$ran|$inserted"
+done
 unset CF_RUN_READ_ONLY
 unfunction print open ask alt net-ip fzf
 functions -c cf_fzf_real cf::fzf

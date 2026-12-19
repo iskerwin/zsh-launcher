@@ -116,7 +116,12 @@ command_finder() {
   if (( $#CF_SOURCES && $+commands[jq] )); then
     cf::feed_raw > $dir/feed
     local CF_FEED=$dir/feed
-    [[ -z ${CF_GROUP-}${CF_TAG-} ]] && cf::map_read $dir && map=1
+    if [[ -z ${CF_GROUP-}${CF_TAG-} ]]; then
+      cf::map_read $dir && map=1
+    elif [[ -n ${CF_RUN_READ_ONLY-} ]]; then
+      # cf::group and cf::tag show no map, but Ctrl-X still goes by the effects the feed declares
+      cf::map_read $dir
+    fi
   fi
   cf::collect > $dir/rows || { _ui_err 'cannot read the command catalog'; return 1; }
   # cf::group keeps only the <prefix>-* entries
