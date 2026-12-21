@@ -19,7 +19,7 @@
 cf::source_feed() {
   (( $#CF_SOURCES )) || return 0
   if (( ! $+commands[jq] )); then
-    _ui_warn 'command-finder: CF_SOURCES needs jq (cf-doctor)'
+    _ui_warn 'zsh-launcher: CF_SOURCES needs jq (cf-doctor)'
     return 0
   fi
   { if [[ -n ${CF_FEED-} ]]; then command cat -- $CF_FEED; else cf::feed_raw; fi } | jq -Rr --arg sep $CF_SEP '

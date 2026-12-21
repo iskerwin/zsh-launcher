@@ -177,13 +177,13 @@ cf::fzf() {
   # When the bar is wider than the terminal (fzf would cut it), the title shrinks to its icon,
   # then the other tabs to their number (or first letter)
   local -i i j w=0 short=0
-  local title=" $CF_ICON[command]  Command Finder"
+  local title=" $CF_ICON[command]  Zsh Launcher"
   local -a tabs shown sub=( ₁ ₂ ₃ ₄ ₅ ₆ ₇ ₈ ₉ )
   local -i room=$(( ${COLUMNS:-80} - 8 )) from=1 to
   for (( i = 1; i <= $#views; i++ )); do
     if (( i == 1 || i == home + 1 )); then
       from=i to=$(( i <= home ? home : $#views )) w=0 short=0
-      title=" $CF_ICON[command]  Command Finder"
+      title=" $CF_ICON[command]  Zsh Launcher"
       tabs=()
       for (( j = from; j <= to; j++ )); do tabs+=( "$views[j]${sub[j-from+1]-}" ); (( w += ${(m)#tabs[-1]} + 2 )); done
       if (( w + ${(m)#title} + 2 > room )); then title=" $CF_ICON[command] "; fi

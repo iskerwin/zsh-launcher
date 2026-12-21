@@ -97,7 +97,7 @@ assert 'copy uses alias expansion' 'expanded value' "$(command cat -- "$tmp/copi
 oldfzf=$(mktemp -d)
 print -r -- '#!/bin/sh
 echo "0.44.1 (debian)"' > $oldfzf/fzf; chmod +x $oldfzf/fzf
-assert 'old fzf: message, no widget' 'command-finder: needs fzf 0.58 or newer, found 0.44.1 0' \
+assert 'old fzf: message, no widget' 'zsh-launcher: needs fzf 0.58 or newer, found 0.44.1 0' \
     "$(env -u ZSH_UI_DIR PATH=$oldfzf:$PATH zsh -fi -c 'source $1/command-finder.plugin.zsh 2>&1 | cut -d" " -f1-8; source $1/command-finder.plugin.zsh 2>/dev/null; print -r -- ${+widgets[command_finder]}' _ ${here:-$PWD} 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"
 # command_finder -h prints the keys and opens nothing; keywords become the starting query
 out=$(command_finder -h 2>&1)
@@ -119,6 +119,10 @@ assert 'cf-doctor without fzf: names fzf' 1 "$(print -r -- $out | grep -c '^! fz
 newfzf=$(mktemp -d)
 print -r -- '#!/bin/sh
 echo "0.66.0 (brew)"' > $newfzf/fzf; chmod +x $newfzf/fzf
+assert 'default launcher key' '"^]" command_finder' \
+    "$(env -u CF_BINDKEY PATH=$newfzf:$PATH HOME=$tmp zsh -fic 'source $1/command-finder.plugin.zsh; bindkey "^]"' _ $here </dev/null 2>/dev/null)"
+assert 'custom launcher key' '"^G" command_finder' \
+    "$(env CF_BINDKEY='^G' PATH=$newfzf:$PATH HOME=$tmp zsh -fic 'source $1/command-finder.plugin.zsh; bindkey "^G"' _ $here </dev/null 2>/dev/null)"
 out=$(env -u ZSH_UI_DIR PATH=$newfzf:$PATH HOME=$tmp XDG_STATE_HOME=$tmp/st $commands[zsh] -f -c 'CF_PATHS=( $2 $3/missing ); source $1/command-finder.plugin.zsh; cf-doctor; print -r -- "rc=$?"' _ ${here:-$PWD} $here/core.zsh $tmp 2>&1 </dev/null || true)
 assert 'cf-doctor with fzf 0.66: exits 0' 1 "$(print -r -- $out | grep -c '^rc=0')"
 out2=$(env -u ZSH_UI_DIR PATH=$newfzf:$PATH HOME=$tmp XDG_STATE_HOME=$tmp/st $commands[zsh] -f -c 'CF_PATHS=( $2 ); source $1/command-finder.plugin.zsh; cf-doctor' _ ${here:-$PWD} $here/sources 2>&1 </dev/null || true)
@@ -193,7 +197,7 @@ assert 'wide enough without the title' " $CF_ICON[command] |All₁|All₁ Aliase
 COLUMNS=40 cf_fzf_real $tmp/narrow All Aliases Functions Commands Tools Skills History
 assert 'narrow: other tabs show their number' " $CF_ICON[command] |Tools₅|₁ ₂ ₃ ₄ Tools₅ ₆ ₇" "$(<$tmp/narrow/label-Tools)"
 COLUMNS=200 cf_fzf_real $tmp/narrow All History
-assert 'wide: the full title' " $CF_ICON[command]  Command Finder|All₁|All₁ History₂" "$(<$tmp/narrow/label-All)"
+assert 'wide: the full title' " $CF_ICON[command]  Zsh Launcher|All₁|All₁ History₂" "$(<$tmp/narrow/label-All)"
 unfunction fzf
 # cf-doctor counts each @kind
 out=$(env -u ZSH_UI_DIR PATH=$newfzf:$PATH HOME=$tmp XDG_STATE_HOME=$tmp/st $commands[zsh] -f -c 'CF_PATHS=( $2 ); source $1/command-finder.plugin.zsh; cf-doctor' _ ${here:-$PWD} $tmp/cat 2>&1 </dev/null || true)

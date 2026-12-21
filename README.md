@@ -1,10 +1,10 @@
-# command-finder
+# zsh-launcher
 
 English | [简体中文](README.zh-CN.md)
 
-A zsh plugin that turns your own aliases, functions and documented commands into a searchable fzf picker. Press `Ctrl-G`, type a few letters, and insert, run or copy the command.
+A zsh plugin that turns your own aliases, functions and documented commands into a searchable fzf picker. Press `Ctrl-]`, type a few letters, and insert, run or copy the command.
 
-![command-finder](img/command-finder.png)
+![zsh-launcher](img/command-finder.png)
 
 - **Aliases** defined in your config files, with their trailing comment as the description
 - **Functions** with a `# @desc:` / `# @usage:` comment above them
@@ -27,20 +27,26 @@ Run `cf-doctor` to check everything at once: zsh and fzf versions, bat, the clip
 
 ```sh
 brew install iskerwin/tap/command-finder
+echo "CF_BINDKEY='^]'" >> ~/.zshrc
 echo 'source "$(brew --prefix)/share/command-finder/command-finder.plugin.zsh"' >> ~/.zshrc
+echo 'alias zl=command_finder' >> ~/.zshrc
 ```
 
 **[zap](https://github.com/zap-zsh/zap)**
 
 ```zsh
-plug "iskerwin/command-finder"
+CF_BINDKEY='^]'
+plug "iskerwin/zsh-launcher"
+alias zl=command_finder
 ```
 
 **Manual**
 
 ```sh
-git clone https://github.com/iskerwin/command-finder ~/.local/share/command-finder
-echo 'source ~/.local/share/command-finder/command-finder.plugin.zsh' >> ~/.zshrc
+git clone https://github.com/iskerwin/zsh-launcher ~/.local/share/zsh-launcher
+echo "CF_BINDKEY='^]'" >> ~/.zshrc
+echo 'source ~/.local/share/zsh-launcher/command-finder.plugin.zsh' >> ~/.zshrc
+echo 'alias zl=command_finder' >> ~/.zshrc
 ```
 
 Any plugin manager that sources `*.plugin.zsh` (antidote, zinit, sheldon, Oh My Zsh custom plugins) works the same way.
@@ -48,8 +54,8 @@ Any plugin manager that sources `*.plugin.zsh` (antidote, zinit, sheldon, Oh My 
 ### Load order
 
 - Set the `CF_*` variables (below) first.
-- Choose your keymap (`bindkey -v` / `-e`) before loading it: `Ctrl-G` is bound in the current keymap.
-- Load it before plugins that wrap widgets (zsh-syntax-highlighting, fast-syntax-highlighting), so they cover `Ctrl-G` too.
+- Choose your keymap (`bindkey -v` / `-e`) before loading it: `Ctrl-]` is bound in the current keymap.
+- Load it before plugins that wrap widgets (zsh-syntax-highlighting, fast-syntax-highlighting), so they cover `Ctrl-]` too.
 - With zsh-remote, load it after zsh-remote and add `$ZSH_REMOTE_DIR` to `CF_PATHS` to list its commands. zsh-ui can load anywhere.
 
 ```zsh
@@ -57,7 +63,7 @@ plug "iskerwin/zsh-ui"                      # 1. anywhere; first is simplest
 plug "zap-zsh/supercharge"                  # 2. compinit (or your own compinit call)
 plug "iskerwin/zsh-remote"                  # 3. after compinit
 CF_PATHS=( ~/.zshrc ~/.config/zsh ${ZSH_REMOTE_DIR-} )
-plug "iskerwin/command-finder"              # 4. after zsh-remote, so CF_PATHS can list its commands
+plug "iskerwin/zsh-launcher"                # 4. after zsh-remote, so CF_PATHS can list its commands
 plug "zsh-users/zsh-syntax-highlighting"    # 5. widget-wrapping plugins last
 ```
 
@@ -65,7 +71,7 @@ plug "zsh-users/zsh-syntax-highlighting"    # 5. widget-wrapping plugins last
 
 | Key | Action |
 |---|---|
-| `Ctrl-G` | Open the picker (also `command_finder`; many people add `alias cf=command_finder`) |
+| `Ctrl-]` | Open the picker (also `command_finder`; you can add `alias zl=command_finder`) |
 | `Enter` | Insert into the command line |
 | `Ctrl-X` | Run it |
 | `Ctrl-E` | Insert an alias's expansion instead of its name |
@@ -132,7 +138,7 @@ A blank or any other line ends the entry, so later directives do not attach to i
 
 ### Entries from other programs
 
-A program that knows what it offers can hand command-finder its entries as JSON Lines instead of writing a catalog. Each entry of `CF_SOURCES` is a file to read, or a command whose output is read (split like shell words, not evaluated); it runs each time the picker opens, so a program that is slow to answer should write a file and name the file here. Each line is one entry:
+A program that knows what it offers can hand zsh-launcher its entries as JSON Lines instead of writing a catalog. Each entry of `CF_SOURCES` is a file to read, or a command whose output is read (split like shell words, not evaluated); it runs each time the picker opens, so a program that is slow to answer should write a file and name the file here. Each line is one entry:
 
 ```json
 {"name": "mytool export <in> <out>", "desc": "Export a sheet", "view": "Tools", "keywords": ["sheet", "xlsx"], "help": ["usage: mytool export [-h] in out", "Writes a new file; never overwrites"], "source": "~/src/mytool/cli.py:42", "group": "mytools", "status": "mytool status"}
@@ -163,7 +169,7 @@ Set `CF_RUN_READ_ONLY=1` to let Ctrl-X run only what is known to change nothing:
 ### Contextual editing
 
 When a file in `CF_SOURCES` provides `path` (a literal command path), `parent` (empty for the root) and
-`options` (an array of objects with `flag`, `value` and `desc`), Ctrl-G on a command line shows its children or
+`options` (an array of objects with `flag`, `value` and `desc`), Ctrl-] on a command line shows its children or
 unused flags. A trailing hyphen browses a command family. Enter edits the line. Esc preserves it. In a pipeline
 or in the middle of a line the picker is read-only. Clear the line for global search.
 
@@ -180,11 +186,11 @@ Set these before sourcing the plugin.
 | `CF_SOURCES` | empty | JSONL files or commands that supply entries (see above); needs jq |
 | `CF_RUN_READ_ONLY` | empty | `1`: Ctrl-X runs only what is declared read-only (see above) |
 | `CF_FUNCTION_ALL` | empty | awk regex of file paths whose public functions are listed even without `@desc` |
-| `CF_BINDKEY` | `^G` | Key that opens the picker; empty binds nothing |
+| `CF_BINDKEY` | `^]` | Key that opens the picker; empty binds nothing |
 | `CF_HISTORY_MAX` | `1000` | Selections kept in `${XDG_STATE_HOME:-~/.local/state}/command-finder/history` |
 | `CF_HISTORY_ONLY_MAX` | `50` | History entries shown that match no alias, function or catalog line |
 
-Install [zsh-ui](https://github.com/iskerwin/zsh-ui) to give command-finder the same TUI-style look as your other tools (as in the screenshot); without it, command-finder uses a plain built-in look. Copying uses `clip-copy` when available, then `pbcopy`, `wl-copy`, `xclip`, `xsel`, and finally OSC 52.
+Install [zsh-ui](https://github.com/iskerwin/zsh-ui) to give zsh-launcher the same TUI-style look as your other tools (as in the screenshot); without it, zsh-launcher uses a plain built-in look. Copying uses `clip-copy` when available, then `pbcopy`, `wl-copy`, `xclip`, `xsel`, and finally OSC 52.
 
 ## Development
 

@@ -1,10 +1,10 @@
-# command-finder
+# zsh-launcher
 
 [English](README.md) | 简体中文
 
-一个 zsh 插件，把你自己的 alias、函数和写了说明的命令变成可搜索的 fzf 选择器。按 `Ctrl-G`，输入几个字母，就能插入、执行或复制命令。
+一个 zsh 插件，把你自己的 alias、函数和写了说明的命令变成可搜索的 fzf 选择器。按 `Ctrl-]`，输入几个字母，就能插入、执行或复制命令。
 
-![command-finder](img/command-finder.png)
+![zsh-launcher](img/command-finder.png)
 
 - **Alias**：配置文件中定义的 alias，行尾注释作为说明
 - **函数**：上方带 `# @desc:` / `# @usage:` 注释的函数
@@ -27,20 +27,26 @@
 
 ```sh
 brew install iskerwin/tap/command-finder
+echo "CF_BINDKEY='^]'" >> ~/.zshrc
 echo 'source "$(brew --prefix)/share/command-finder/command-finder.plugin.zsh"' >> ~/.zshrc
+echo 'alias zl=command_finder' >> ~/.zshrc
 ```
 
 **[zap](https://github.com/zap-zsh/zap)**
 
 ```zsh
-plug "iskerwin/command-finder"
+CF_BINDKEY='^]'
+plug "iskerwin/zsh-launcher"
+alias zl=command_finder
 ```
 
 **手动**
 
 ```sh
-git clone https://github.com/iskerwin/command-finder ~/.local/share/command-finder
-echo 'source ~/.local/share/command-finder/command-finder.plugin.zsh' >> ~/.zshrc
+git clone https://github.com/iskerwin/zsh-launcher ~/.local/share/zsh-launcher
+echo "CF_BINDKEY='^]'" >> ~/.zshrc
+echo 'source ~/.local/share/zsh-launcher/command-finder.plugin.zsh' >> ~/.zshrc
+echo 'alias zl=command_finder' >> ~/.zshrc
 ```
 
 任何会 source `*.plugin.zsh` 的插件管理器（antidote、zinit、sheldon、Oh My Zsh 自定义插件）用法相同。
@@ -48,8 +54,8 @@ echo 'source ~/.local/share/command-finder/command-finder.plugin.zsh' >> ~/.zshr
 ### 加载顺序
 
 - 先设置 `CF_*` 变量（见下文）。
-- 加载前先选好键位模式（`bindkey -v` / `-e`）：`Ctrl-G` 绑定在当前键位模式中。
-- 在会包装 widget 的插件（zsh-syntax-highlighting、fast-syntax-highlighting）之前加载，让它们也覆盖 `Ctrl-G`。
+- 加载前先选好键位模式（`bindkey -v` / `-e`）：`Ctrl-]` 绑定在当前键位模式中。
+- 在会包装 widget 的插件（zsh-syntax-highlighting、fast-syntax-highlighting）之前加载，让它们也覆盖 `Ctrl-]`。
 - 与 zsh-remote 一起用时，在 zsh-remote 之后加载，并把 `$ZSH_REMOTE_DIR` 加进 `CF_PATHS` 以列出它的命令。zsh-ui 放在哪里都行。
 
 ```zsh
@@ -57,7 +63,7 @@ plug "iskerwin/zsh-ui"                      # 1. 任意位置；放最前最简�
 plug "zap-zsh/supercharge"                  # 2. compinit（或你自己的 compinit 调用）
 plug "iskerwin/zsh-remote"                  # 3. 在 compinit 之后
 CF_PATHS=( ~/.zshrc ~/.config/zsh ${ZSH_REMOTE_DIR-} )
-plug "iskerwin/command-finder"              # 4. 在 zsh-remote 之后，CF_PATHS 才能列出它的命令
+plug "iskerwin/zsh-launcher"                # 4. 在 zsh-remote 之后，CF_PATHS 才能列出它的命令
 plug "zsh-users/zsh-syntax-highlighting"    # 5. 包装 widget 的插件放最后
 ```
 
@@ -65,7 +71,7 @@ plug "zsh-users/zsh-syntax-highlighting"    # 5. 包装 widget 的插件放最�
 
 | 按键 | 作用 |
 |---|---|
-| `Ctrl-G` | 打开选择器（也可以用 `command_finder`；很多人加上 `alias cf=command_finder`） |
+| `Ctrl-]` | 打开选择器（也可以用 `command_finder`；可加上 `alias zl=command_finder`） |
 | `Enter` | 插入到命令行 |
 | `Ctrl-X` | 直接执行 |
 | `Ctrl-E` | 插入 alias 展开后的内容而不是名字 |
@@ -132,7 +138,7 @@ mkcd() { mkdir -p -- "$1" && cd -- "$1"; }
 
 ### 由其他程序提供的条目
 
-知道自己能做什么的程序，可以把条目写成 JSON Lines 交给 command-finder，不必写目录行。`CF_SOURCES` 的每一项是一个要读的文件，或一个命令（按 shell 词切分，不经 eval），读它的输出；每次打开选择器都会运行，回答慢的程序应写成文件，在这里填文件。每行一条：
+知道自己能做什么的程序，可以把条目写成 JSON Lines 交给 zsh-launcher，不必写目录行。`CF_SOURCES` 的每一项是一个要读的文件，或一个命令（按 shell 词切分，不经 eval），读它的输出；每次打开选择器都会运行，回答慢的程序应写成文件，在这里填文件。每行一条：
 
 ```json
 {"name": "mytool export <in> <out>", "desc": "Export a sheet", "view": "Tools", "keywords": ["sheet", "xlsx"], "help": ["usage: mytool export [-h] in out", "Writes a new file; never overwrites"], "source": "~/src/mytool/cli.py:42", "group": "mytools", "status": "mytool status"}
@@ -163,8 +169,8 @@ mkcd() { mkdir -p -- "$1" && cd -- "$1"; }
 ### 在命令行里逐层选择
 
 `CF_SOURCES` 的文件条目可以提供 `path`（完整命令）、`parent`（上级，根命令留空）和 `options`（每项含 `flag`、`value` 和 `desc`）。
-输入命令后按 Ctrl-G，浏览下一层或未填的选项。以连字符结尾时浏览同前缀命令。回车填入，Esc 取消。
-管道和光标位于行中时只预览。清空命令行后按 Ctrl-G 回到全局搜索。
+输入命令后按 Ctrl-]，浏览下一层或未填的选项。以连字符结尾时浏览同前缀命令。回车填入，Esc 取消。
+管道和光标位于行中时只预览。清空命令行后按 Ctrl-] 回到全局搜索。
 
 加载前设置 `CF_HELP_KEY='^[h'` 可用 Alt-H 查看缓存帮助，其他命令保留原按键。
 `CF_FUNCTION_VIEW_FILES` 指定路径正则，匹配的函数同时显示在 `CF_FUNCTION_VIEW` 指定的标签中。
@@ -177,13 +183,13 @@ mkcd() { mkdir -p -- "$1" && cd -- "$1"; }
 |---|---|---|
 | `CF_PATHS` | `~/.zshrc` `~/.config/zsh` | 要扫描的文件和目录（目录：其下所有 `*.zsh`）；`cf-doctor` 总会列出 |
 | `CF_FUNCTION_ALL` | 空 | 文件路径的 awk 正则，匹配文件中的公开函数即使没有 `@desc` 也会列出 |
-| `CF_BINDKEY` | `^G` | 打开选择器的按键；为空则不绑定 |
+| `CF_BINDKEY` | `^]` | 打开选择器的按键；为空则不绑定 |
 | `CF_HISTORY_MAX` | `1000` | 在 `${XDG_STATE_HOME:-~/.local/state}/command-finder/history` 中保留的选择记录数 |
 | `CF_SOURCES` | 空 | 提供条目的 JSONL 文件或命令（见上）；需要 jq |
 | `CF_RUN_READ_ONLY` | 空 | `1`：Ctrl-X 只直接运行声明为只读的（见上） |
 | `CF_HISTORY_ONLY_MAX` | `50` | 不匹配任何 alias、函数或目录行的历史条目最多显示多少条 |
 
-安装 [zsh-ui](https://github.com/iskerwin/zsh-ui)，command-finder 就会和你的其他工具一样使用 TUI 风格（如截图所示）；没有它时使用朴素的内置样式。复制时依次尝试 `clip-copy`、`pbcopy`、`wl-copy`、`xclip`、`xsel`，最后用 OSC 52。
+安装 [zsh-ui](https://github.com/iskerwin/zsh-ui)，zsh-launcher 就会和你的其他工具一样使用 TUI 风格（如截图所示）；没有它时使用朴素的内置样式。复制时依次尝试 `clip-copy`、`pbcopy`、`wl-copy`、`xclip`、`xsel`，最后用 OSC 52。
 
 ## 开发
 

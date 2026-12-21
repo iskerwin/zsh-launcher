@@ -7,7 +7,7 @@
 if (( ! $+commands[fzf] )); then
   if [[ -o interactive ]]; then
     cf::install_hint fzf
-    print -ru2 -- "command-finder: needs fzf — $REPLY (cf-doctor checks everything)"
+    print -ru2 -- "zsh-launcher: needs fzf — $REPLY (cf-doctor checks everything)"
   fi
   return
 fi
@@ -27,7 +27,7 @@ fi
 if ! _ui_fzf_since 0.58; then
   if [[ -o interactive ]]; then
     _ui_fzf_ver
-    print -ru2 -- "command-finder: needs fzf 0.58 or newer, found $(( REPLY / 1000000 )).$(( REPLY / 1000 % 1000 )).$(( REPLY % 1000 )) — ${${commands[brew]:+brew upgrade fzf}:-https://github.com/junegunn/fzf/releases} (cf-doctor checks everything)"
+    print -ru2 -- "zsh-launcher: needs fzf 0.58 or newer, found $(( REPLY / 1000000 )).$(( REPLY / 1000 % 1000 )).$(( REPLY % 1000 )) — ${${commands[brew]:+brew upgrade fzf}:-https://github.com/junegunn/fzf/releases} (cf-doctor checks everything)"
   fi
   return
 fi
@@ -38,10 +38,10 @@ if [[ -o interactive ]]; then
   add-zsh-hook precmd cf::take_handoff
 fi
 
-# Ctrl-G by default; set CF_BINDKEY before sourcing to change it, or CF_BINDKEY='' to bind nothing
-if [[ -o interactive && -n ${CF_BINDKEY-^G} ]]; then
+# Ctrl-] by default; set CF_BINDKEY before sourcing to change it, or CF_BINDKEY='' to bind nothing
+if [[ -o interactive && -n ${CF_BINDKEY-^]} ]]; then
   zle -N command_finder
-  bindkey "${CF_BINDKEY-^G}" command_finder
+  bindkey "${CF_BINDKEY-^]}" command_finder
 fi
 
 # Opt in to contextual help. Preserve the existing widget for unrelated commands.

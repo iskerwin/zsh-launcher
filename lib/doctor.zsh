@@ -1,4 +1,4 @@
-# command-finder/lib/doctor.zsh — cf-doctor: what command-finder needs, what it found, and how to fix the rest.
+# zsh-launcher/lib/doctor.zsh — cf-doctor: what zsh-launcher needs, what it found, and how to fix the rest.
 # Loaded before the fzf check, so it also works when fzf is missing or too old.
 
 # cf::install_hint <package>: install command for this system → $REPLY
@@ -18,7 +18,7 @@ cf::bat() {
   fi
 }
 
-# @desc: Check what command-finder needs and what it found, and how to fix the rest
+# @desc: Check what zsh-launcher needs and what it found, and how to fix the rest
 # @usage: cf-doctor
 cf-doctor() {
   emulate -L zsh
@@ -30,7 +30,7 @@ cf-doctor() {
   local -i bad=0 n
   local g=${_ui[gry]} r=${_ui[r]} v ed p
   local -a zfiles
-  _ui_head cf-doctor 'command-finder'
+  _ui_head cf-doctor 'zsh-launcher'
 
   _ui_sect required
   if is-at-least 5.8 2>/dev/null || { autoload -Uz is-at-least && is-at-least 5.8; }; then
@@ -116,16 +116,16 @@ cf-doctor() {
   fi
 
   _ui_sect key
-  if [[ -z ${CF_BINDKEY-^G} ]]; then
+  if [[ -z ${CF_BINDKEY-^]} ]]; then
     _ui_hint "no key bound (CF_BINDKEY=''); run command_finder"
   elif (( ! $+widgets[command_finder] )); then
-    _ui_warn "${CF_BINDKEY-^G}  ${g}not bound: the plugin stopped before binding (see required)${r}"
+    _ui_warn "${CF_BINDKEY-^]}  ${g}not bound: the plugin stopped before binding (see required)${r}"
   else
-    v=${${(z)"$(bindkey -- "${CF_BINDKEY-^G}" 2>/dev/null)"}[2]}
+    v=${${(z)"$(bindkey -- "${CF_BINDKEY-^]}" 2>/dev/null)"}[2]}
     if [[ $v == command_finder ]]; then
-      _ui_ok "${CF_BINDKEY-^G}  ${g}opens the picker${r}"
+      _ui_ok "${CF_BINDKEY-^]}  ${g}opens the picker${r}"
     else
-      _ui_warn "${CF_BINDKEY-^G}  ${g}is bound to ${v:-nothing}${r}  → load command-finder after what rebinds it, or after bindkey -v / -e"
+      _ui_warn "${CF_BINDKEY-^]}  ${g}is bound to ${v:-nothing}${r}  → load zsh-launcher after what rebinds it, or after bindkey -v / -e"
     fi
   fi
 
