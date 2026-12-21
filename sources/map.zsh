@@ -28,18 +28,70 @@ cf::feed_raw() {
   done
 }
 
+# The parsed feed, kept between pickers: jq reads CF_SOURCES again only when one of its files has changed.
+# REPLY: a directory with rows (cf::feed_rows) and, when the feed has a map, what cf::map_parse writes.
+# Fails, and the caller reads the sources itself, when a source is a command (its output may change at any time),
+# a file is missing, or nothing can be written. Raise CF_FEED_FORMAT when what jq writes changes.
+typeset -g CF_FEED_FORMAT=1
+cf::feed_cache() {
+  emulate -L zsh
+  (( $#CF_SOURCES )) || return 1
+  zmodload -F zsh/stat b:zstat 2>/dev/null || return 1
+  local root=${XDG_CACHE_HOME:-$HOME/.cache}/command-finder/feed s tmp old id=''
+  local stamp="$CF_FEED_FORMAT"$'\n'"$HOME"
+  local -A st
+  for s in $CF_SOURCES; do
+    [[ -f $s ]] || return 1
+    zstat -H st -- $s 2>/dev/null || return 1
+    # a file rewritten by renaming another over it gets a new inode, even within the same second
+    id+="$st[inode].$st[mtime].$st[size]-"
+    stamp+=$'\n'"$s:A $st[inode] $st[mtime] $st[size]"
+  done
+  REPLY=$root/${id%-}
+  [[ -f $REPLY/stamp && $(<$REPLY/stamp) == "$stamp" ]] && return 0
+  command mkdir -p -- $root 2>/dev/null || return 1
+  tmp=$(command mktemp -d "$root/.new.XXXXXX" 2>/dev/null) || return 1
+  if command cat -- $CF_SOURCES > $tmp/feed && cf::feed_rows < $tmp/feed > $tmp/rows; then
+    cf::map_parse $tmp
+    command rm -f -- $tmp/feed
+    print -r -- "$stamp" > $tmp/stamp
+  else
+    command rm -rf -- $tmp
+    return 1
+  fi
+  # Another shell may have written the same entry meanwhile: keep that one, it may be being read. Older entries go.
+  if [[ -f $REPLY/stamp && $(<$REPLY/stamp) == "$stamp" ]]; then
+    command rm -rf -- $tmp
+  else
+    [[ -e $REPLY ]] && command rm -rf -- $REPLY
+    command mv -- $tmp $REPLY 2>/dev/null || { command rm -rf -- $tmp; return 1; }
+  fi
+  for old in $root/*(N/) $root/.new.*(N/mh+1); do [[ $old == $REPLY ]] || command rm -rf -- $old; done
+  return 0
+}
+
+# Read the map: from $1/feed when the picker wrote it there, otherwise from the cached feed (cf::feed_cache).
+# Fails when there is no map.
+cf::map_read() {
+  local dir=$1
+  [[ -f $dir/feed ]] && { cf::map_parse $dir; return }
+  cf::feed_cache || return 1
+  [[ -s $REPLY/map-tools ]] || return 1
+  command cp -- $REPLY/map-*(N) $REPLY/words $REPLY/nodes $dir/
+}
+
 # Read the feed lines in $1/feed. Write $1/map-tools (domain, name, title, desc, help, insert, keywords, file, line),
 # $1/map-members (tool, member, - when only searched), $1/map-more (name, keywords), $1/map-names (home, other),
 # $1/words (one a line, synonyms tab-separated, stop words after "-", intents after "+"), $1/nodes (c parent name | o path flag value desc preset | e insert effect). Fails when there is no map.
-cf::map_read() {
+cf::map_parse() {
   local dir=$1
-  jq -Rr '
-    def flat: tostring | gsub("[\u0000-\u001f]"; " ");
+  jq -Rr --arg home "$HOME" '
+    def flat: tostring | if test("[\u0000-\u001f]") then gsub("[\u0000-\u001f]"; " ") else . end;
     def lines: if type == "array" then map(tostring) | join("\n") else tostring end;
     fromjson? | select(type == "object") |
     if .type == "tool" and (.name | type) == "string" and (.domain | type) == "string" then
       (.domain | flat | gsub("[/ ]"; "-")) as $domain |
-      ((.source // "") | tostring | sub("^~/"; env.HOME + "/")) as $src |
+      ((.source // "") | tostring | if startswith("~/") then $home + .[1:] else . end) as $src |
       ((try ($src | capture("^(?<f>.*):(?<l>[0-9]+)$")) catch null) // {f: $src, l: (if $src == "" then "" else "1" end)}) as $at |
       (["tool", $domain, (.name | flat | gsub("[/ ]"; "-")), (.title // "" | flat), (.desc // "" | flat),
         ((.help // "") | lines | split("\n") | map(flat) | join("\u001e")), (.insert // "" | flat),

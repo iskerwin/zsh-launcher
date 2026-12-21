@@ -20,6 +20,7 @@ source $here/sources/feed.zsh
 source $here/core.zsh
 CF_OWN_FILES=''   # fixture scans see only their own files
 XDG_STATE_HOME=$tmp/state
+XDG_CACHE_HOME=$tmp/cache   # the parsed feed (cf::feed_cache)
 CF_HISTORY_MAX=200
 # Concurrent appends under one lock lose no records.
 local -a workers
@@ -289,6 +290,21 @@ CF_SOURCES=( "sh $tmp/feed.sh" )
 assert 'feed: a command' 'command|from-cmd|||||Cmd|||' "${(j:|:)${(@ps:\x1f:)$(cf::source_feed)}}"
 CF_SOURCES=( $tmp/missing-file )
 assert 'feed: a missing source lists nothing' '' "$(cf::source_feed)"
+# A file source is parsed once: later pickers read the rows jq wrote, until the file changes
+CF_SOURCES=( $tmp/feed.jsonl )
+assert 'feed cache: the same rows as jq' "$(HOME=/home/u cf::feed_rows < $tmp/feed.jsonl)" "$(HOME=/home/u cf::source_feed)"
+assert 'feed cache: one entry' 1 "$(print -l $tmp/cache/command-finder/feed/*(N/) | wc -l | tr -d ' ')"
+cached=( $tmp/cache/command-finder/feed/*(N/) )
+print -r -- 'cached rows' > $cached[1]/rows
+assert 'feed cache: read while the file is the same' 'cached rows' "$(HOME=/home/u cf::source_feed)"
+assert 'feed cache: another HOME parses again' '/home/v/x/cli.py' "${${(@ps:\x1f:)${(f)$(HOME=/home/v cf::source_feed)}[1]}[5]}"
+command cp $tmp/feed.jsonl $tmp/feed.old
+print -r -- '{"name": "added"}' >> $tmp/feed.jsonl
+assert 'feed cache: a changed file is parsed again' 4 "${#${(f)$(HOME=/home/u cf::source_feed)}}"
+assert 'feed cache: the old entry goes' 1 "$(print -l $tmp/cache/command-finder/feed/*(N/) | wc -l | tr -d ' ')"
+command mv -f $tmp/feed.old $tmp/feed.jsonl
+CF_SOURCES=( "sh $tmp/feed.sh" )
+assert 'feed cache: not for a command' 1 "$(cf::feed_cache && print 0 || print 1)"
 # Collected like catalog lines: their own view, and the keywords searchable after the display
 cf::history_scores() { :; }
 cf::source_alias() { :; }
@@ -421,6 +437,10 @@ print -r -- '{"type":"tool","domain":"D","name":"t","title":"T","desc":"d","memb
 {"name":"t new x","desc":"preset","under":"t new"}
 {"type":"keywords","name":"fn","keywords":["地址"]}' > $tmp/m2/feed
 cf::map_read $tmp/m2
+# The same map from the cache, when the picker wrote no feed file
+command mkdir -p $tmp/m4
+CF_SOURCES=( $tmp/m2/feed ) cf::map_read $tmp/m4
+assert 'map cache: the same files' '' "$(cd $tmp/m2 && for f in map-* words nodes; do cmp -s $f $tmp/m4/$f || print -r -- $f; done)"
 # Intents: 只 and 不 are read with the word after them; 找 and 看 put what changes something lower
 command mkdir -p $tmp/m3
 () {

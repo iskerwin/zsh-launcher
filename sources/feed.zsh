@@ -22,11 +22,23 @@ cf::source_feed() {
     _ui_warn 'zsh-launcher: CF_SOURCES needs jq (cf-doctor)'
     return 0
   fi
-  { if [[ -n ${CF_FEED-} ]]; then command cat -- $CF_FEED; else cf::feed_raw; fi } | jq -Rr --arg sep $CF_SEP '
-    def flat: tostring | gsub("\t"; "    ") | gsub("[\u0000-\u001f]"; " ");
+  # files that have not changed since the last picker: the rows jq wrote then (cf::feed_cache)
+  if [[ -z ${CF_FEED-} ]] && cf::feed_cache; then
+    command cat -- $REPLY/rows
+    return
+  fi
+  { if [[ -n ${CF_FEED-} ]]; then command cat -- $CF_FEED; else cf::feed_raw; fi } | cf::feed_rows
+}
+
+# The feed's entries, from JSONL on stdin, in the output format of cf::source_feed.
+# jq's regular expressions are slow: control characters are replaced only in values that have them, and ~/ is
+# expanded with $home rather than env.HOME, which jq builds again for every line.
+cf::feed_rows() {
+  jq -Rr --arg sep $CF_SEP --arg home "$HOME" '
+    def flat: tostring | if test("[\u0000-\u001f]") then gsub("\t"; "    ") | gsub("[\u0000-\u001f]"; " ") else . end;
     def lines: if type == "array" then map(tostring) | join("\n") else tostring end;
     fromjson? | select(type == "object" and (.type // "") == "" and (.name | type) == "string" and (.name | test("\\S"))) |
-    ((.source // "") | tostring | sub("^~/"; env.HOME + "/")) as $src |
+    ((.source // "") | tostring | if startswith("~/") then $home + .[1:] else . end) as $src |
     ((try ($src | capture("^(?<f>.*):(?<l>[0-9]+)$")) catch null) // {f: $src, l: (if $src == "" then "" else "1" end)}) as $at |
     ["command", (.name | flat), (.desc // "" | flat),
      ((.help // "") | lines | split("\n") | map(flat) | join("\u001e")),

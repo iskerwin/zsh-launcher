@@ -114,8 +114,11 @@ command_finder() {
   dir=$(mktemp -d) || return 1
   {
   if (( $#CF_SOURCES && $+commands[jq] )); then
-    cf::feed_raw > $dir/feed
-    local CF_FEED=$dir/feed
+    # unchanged files are read from the cache; a command source runs once per picker
+    if ! cf::feed_cache; then
+      cf::feed_raw > $dir/feed
+      local CF_FEED=$dir/feed
+    fi
     if [[ -z ${CF_GROUP-}${CF_TAG-} ]]; then
       cf::map_read $dir && map=1
     elif [[ -n ${CF_RUN_READ_ONLY-} ]]; then
