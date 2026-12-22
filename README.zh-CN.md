@@ -186,6 +186,7 @@ mkcd() { mkdir -p -- "$1" && cd -- "$1"; }
 | `CF_BINDKEY` | `^]` | 打开选择器的按键；为空则不绑定 |
 | `CF_HISTORY_MAX` | `1000` | 在 `${XDG_STATE_HOME:-~/.local/state}/command-finder/history` 中保留的选择记录数 |
 | `CF_SOURCES` | 空 | 提供条目的 JSONL 文件或命令（见上）；需要 jq |
+| `CF_PREWARM` | `1` | 首次显示提示符和选中条目后，在后台准备文件来源的列表。设为 `0` 可关闭。命令来源始终按需运行。 |
 | `CF_RUN_READ_ONLY` | 空 | `1`：Ctrl-X 只直接运行声明为只读的（见上） |
 | `CF_HISTORY_ONLY_MAX` | `50` | 不匹配任何 alias、函数或目录行的历史条目最多显示多少条 |
 

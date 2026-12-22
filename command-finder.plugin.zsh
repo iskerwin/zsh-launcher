@@ -36,6 +36,8 @@ fi
 if [[ -o interactive ]]; then
   autoload -Uz add-zsh-hook
   add-zsh-hook precmd cf::take_handoff
+  add-zsh-hook precmd cf::first_prompt
+  add-zsh-hook zshexit cf::clear_snapshot
 fi
 
 # Ctrl-] by default; set CF_BINDKEY before sourcing to change it, or CF_BINDKEY='' to bind nothing

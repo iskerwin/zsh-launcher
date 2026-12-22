@@ -498,4 +498,37 @@ cf::fzf() { print -r -- "${@[2,-1]}" > $tmp/views; }
 command_finder
 assert 'no map: the lists by type' 'All Commands My-Tools History' "$(<$tmp/views)"
 CF_SOURCES=()
+# Rapid in-place updates may preserve both the inode and the byte count.
+() {
+  local -a CF_SOURCES=( "$tmp/rapid.jsonl" )
+  local name
+  for name in first other final; do
+    print -r -- '{"name":"'$name'"}' > "$CF_SOURCES[1]"
+    cf::feed_cache
+    assert "feed cache: same-length edit ($name)" "$name" "${${(@ps:\x1f:)"$(<$REPLY/rows)"}[2]}"
+  done
+}
+# Prepared views are private to the picker and valid only for identical file inputs.
+() {
+  local CF_OWN_FILES=$here/lib/doctor.zsh
+  local -a CF_PATHS=( $tmp/config ) CF_SOURCES=( $tmp/map.jsonl )
+  local _cf_snapshot=$tmp/prepared REPLY
+  command mkdir -p $_cf_snapshot $tmp/reused
+  cf::build_views $_cf_snapshot
+  cf::view_stamp
+  print -r -- "$REPLY" > $_cf_snapshot/ready
+  cf::reuse_views $tmp/reused
+  assert 'cached map: same rows' '' "$(diff $_cf_snapshot/view-All $tmp/reused/view-All)"
+  print -r -- edited > $tmp/reused/view-All
+  assert 'cached map: navigation cannot change source' 1 "$([[ $(<$_cf_snapshot/view-All) != edited ]] && print 1)"
+  alias test_snapshot_alias=demo
+  assert 'cached map: a new alias invalidates it' miss "$(cf::reuse_views $tmp/reused || print miss)"
+  unalias test_snapshot_alias
+  assert 'cached map: no group reuse' miss "$(CF_GROUP=net cf::reuse_views $tmp/reused || print miss)"
+  print -r -- '{}' >> $tmp/map.jsonl
+  assert 'cached map: feed edits invalidate it' miss "$(cf::reuse_views $tmp/reused || print miss)"
+  CF_SOURCES=( "touch $tmp/unexpected" )
+  assert 'cached map: no command sources' miss "$(cf::view_stamp || print miss)"
+  [[ ! -e $tmp/unexpected ]]
+}
 builtin print -r -- "$passed passed"

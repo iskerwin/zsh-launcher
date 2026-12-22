@@ -42,9 +42,9 @@ cf::feed_cache() {
   local -A st
   for s in $CF_SOURCES; do
     [[ -f $s ]] || return 1
-    zstat -H st -- $s 2>/dev/null || return 1
-    # a file rewritten by renaming another over it gets a new inode, even within the same second
-    id+="$st[inode].$st[mtime].$st[size]-"
+    zstat -F "%s.%N" -H st -- "$s" 2>/dev/null || return 1
+    # The stamp includes subsecond edits. Keep the directory name short for multiple sources.
+    id+="$st[inode].${st[mtime]%%.*}.$st[size]-"
     stamp+=$'\n'"$s:A $st[inode] $st[mtime] $st[size]"
   done
   REPLY=$root/${id%-}

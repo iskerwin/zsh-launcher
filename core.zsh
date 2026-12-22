@@ -31,8 +31,14 @@ cf::collect() {
   done
 
   {
-    { cf::source_alias; cf::source_function; cf::source_command; cf::source_feed } |
-    while IFS=$CF_SEP read -r t name desc detail file line kind group cmd words; do
+    # zsh read on a pipe does a syscall per byte, including long help and preview fields.
+    local row
+    local -a fields
+    for row in "${(@f)$(cf::source_alias; cf::source_function; cf::source_command; cf::source_feed)}"; do
+      [[ -n $row ]] || continue
+      fields=( "${(@ps:\x1f:)row}" )
+      t=$fields[1] name=$fields[2] desc=$fields[3] detail=$fields[4] file=$fields[5]
+      line=$fields[6] kind=$fields[7] group=$fields[8] cmd=$fields[9] words=$fields[10]
       case $t in
         command)
           # Insert up to a [ or < placeholder (preceded by whitespace, so 'ether[20:2]' is kept); leave a space if arguments were cut
@@ -82,40 +88,78 @@ cf::tag() {
   command_finder
 }
 
-command_finder() {
+# Keep the prepared lists private to this shell. Never pre-run dynamic sources.
+cf::view_stamp() {
   emulate -L zsh
-  if [[ ${1-} == (-h|--help) ]]; then
-    _ui_usage command_finder '[keywords...]'
-    print -r -- '  Pick an alias, documented function or catalog command; the keywords start the search.'
-    print -r -- '  Enter insert · ^X run · Tab open · ^E expand · ^Y copy · ^S next view · Alt-1…9 jump to a view · ^R history · ^O source · ^/ preview'
-    print -r -- '  cf-doctor checks the setup.'
-    return 0
-  fi
-  # Keywords start the search (cf::group sets its own CF_QUERY)
-  local CF_QUERY=${CF_QUERY-${*}}
+  (( $#CF_SOURCES && $+commands[jq] )) || return 1
+  zmodload -F zsh/stat b:zstat || return 1
+  zmodload zsh/datetime || return 1
+  local src hist=$(cf::history_file) f
+  local -A st
+  local -a files=( "${(@f)$(cf::files)}" )
+  for src in "${CF_SOURCES[@]}"; do [[ -f $src ]] || return 1; done
+  [[ ! -f $hist ]] || files+=( "$hist" )
+  local key="$(( EPOCHSECONDS / 3600 ))|$CF_FUNCTION_ALL|$CF_FUNCTION_VIEW|$CF_FUNCTION_VIEW_FILES|$CF_HISTORY_ONLY_MAX|$CF_FEED_FORMAT|$HOME|$LANG|$LC_ALL|$TZ"
+  for f in "${files[@]}" "${CF_SOURCES[@]}"; do
+    zstat -F '%s.%N' -H st -- "$f" 2>/dev/null || return 1
+    key+=$'\n'"$f:A $st[inode] $st[size] $st[mtime]"
+  done
+  # Include live alias expansions without putting them on an external command line.
+  REPLY=$(print -rN -- "$key" "${(@kv)aliases}" | command cksum) || return 1
+}
 
-  # $WIDGET only exists inside a zle widget; when run as a command, use print -z
-  local -i in_zle=${+WIDGET}
-  if (( in_zle )); then
-    if [[ -z ${CF_GROUP-}${CF_TAG-}$CF_QUERY ]] && cf::context; then
-      zle reset-prompt
-      return 0
-    fi
-    zle -R "  loading..."
+cf::clear_snapshot() {
+  emulate -L zsh
+  if [[ ${_cf_snapshot-} == */zl-$$.???????? && -d $_cf_snapshot ]]; then
+    command rm -rf -- "$_cf_snapshot"
   fi
+  unset _cf_snapshot
+}
 
+cf::prewarm() {
+  emulate -L zsh
+  unsetopt bgnice
+  cf::clear_snapshot
+  [[ ${CF_PREWARM-1} == 1 && -z ${CF_GROUP-}${CF_TAG-}${CF_FEED-} ]] || return 0
+  (( $#CF_SOURCES && $+commands[jq] )) || return 0
+  local src
+  for src in "${CF_SOURCES[@]}"; do [[ -f $src ]] || return 0; done
+  typeset -g _cf_snapshot=$(mktemp -d "${TMPDIR:-/tmp}/zl-$$.XXXXXXXX")
+  [[ -d $_cf_snapshot ]] || return 0
+  (
+    local warming=1 REPLY stamp
+    cf::view_stamp || exit 1
+    stamp=$REPLY
+    cf::build_views "$_cf_snapshot" || exit 1
+    cf::view_stamp && [[ $REPLY == "$stamp" ]] && print -r -- "$stamp" > "$_cf_snapshot/ready"
+  ) </dev/null >/dev/null 2>&1 &!
+}
+
+cf::first_prompt() {
+  add-zsh-hook -d precmd cf::first_prompt
+  cf::prewarm
+}
+
+cf::reuse_views() {
+  local REPLY
+  [[ ${CF_PREWARM-1} == 1 && -n ${_cf_snapshot-} && -f $_cf_snapshot/ready && -z ${CF_GROUP-}${CF_TAG-}${CF_FEED-} ]] || return 1
+  cf::view_stamp && [[ "$(<$_cf_snapshot/ready)" == "$REPLY" ]] || return 1
+  # fzf writes drill-down and navigation files. Give every invocation its own copy.
+  command cp -R -- "$_cf_snapshot/." "$1/" && [[ -s $1/tabs && -f $1/view-All ]]
+}
+
+cf::build_views() {
   # One list per view, view-<name>; Ctrl-S / Ctrl-R / Alt-<n> reload the matching file
   # All: aliases, functions and commands (not history-only entries); History: every selected entry;
   # Aliases / Functions / Commands by type, then one view per "# @kind:" in catalog order. Empty views are left out.
-  local dir t k result
+  local dir=$1 k
   local -a views kinds
-  local map='' effect=''
+  local map=''
   local -a home
-  dir=$(mktemp -d) || return 1
-  {
   if (( $#CF_SOURCES && $+commands[jq] )); then
     # unchanged files are read from the cache; a command source runs once per picker
     if ! cf::feed_cache; then
+      [[ -n ${warming-} ]] && return 1
       cf::feed_raw > $dir/feed
       local CF_FEED=$dir/feed
     fi
@@ -139,22 +183,23 @@ command_finder() {
   fi
   # all: grouped alias → function → command, by name within a group (so git-* / net-* stay together)
   # history: selected entries by frecency, ties by type and name
-  $CF_AWK -F '\t' '$4 != "history"' $dir/rows |
+  LC_ALL=C $CF_AWK -F '\t' '$4 != "history"' $dir/rows |
     LC_ALL=C sort -s -t $'\t' -k2,2n -k3,3 | cut -f4- | cf::render > $dir/view-All
-  $CF_AWK -F '\t' '$10 != ""' $dir/rows |
+  LC_ALL=C $CF_AWK -F '\t' '$10 != ""' $dir/rows |
     LC_ALL=C sort -s -t $'\t' -k1,1gr -k2,2n -k3,3 | cut -f4- | cf::render uses > $dir/view-History
-  $CF_AWK -F '\t' '$1 == "alias"' $dir/view-All > $dir/view-Aliases
-  $CF_AWK -F '\t' '$1 == "function"' $dir/view-All > $dir/view-Functions
-  $CF_AWK -F '\t' '$1 == "command" && $9 == ""' $dir/view-All > $dir/view-Commands
-  # kinds in the order their first entry appears in the catalogs
-  kinds=( ${(u)${(f)"$($CF_AWK -F '\t' '$4 == "command" && $12 != "" { print $12 }' $dir/rows)"}} )
+  # Split the already sorted rows once. Keep the catalog order for the tab labels.
+  LC_ALL=C $CF_AWK -F '\t' -v d="$dir" '
+    $1 == "alias"    { print > (d "/view-Aliases"); next }
+    $1 == "function" { print > (d "/view-Functions") }
+    $1 == "command" && $9 == "" { print > (d "/view-Commands") }
+    $9 != "" && $9 !~ /^(All|Aliases|Functions|Commands|History)$/ && index($9, "/") == 0 {
+      print > (d "/view-" $9)
+    }
+  ' $dir/view-All
+  kinds=( ${(u)${(f)"$(LC_ALL=C $CF_AWK -F '\t' '$4 == "command" && $12 != "" { print $12 }' $dir/rows)"}} )
   if [[ -n ${CF_FUNCTION_VIEW-} ]] && (( ! ${kinds[(Ie)$CF_FUNCTION_VIEW]} )); then
     kinds+=( "$CF_FUNCTION_VIEW" )
   fi
-  for k in $kinds; do
-    [[ $k == (All|Aliases|Functions|Commands|History) ]] && continue
-    $CF_AWK -F '\t' -v k=$k '$9 == k' $dir/view-All > $dir/view-$k
-  done
   views=( All )
   for k in Aliases Functions Commands $kinds History; do
     [[ -s $dir/view-$k && ${views[(Ie)$k]} == 0 ]] && views+=( $k )
@@ -164,12 +209,51 @@ command_finder() {
   if [[ -n $map ]]; then
     cf::map_views $dir
     home=( $reply )
-    local CF_HOME=$#home
   fi
-  result=$(cf::fzf $dir $home $views < $dir/view-All)
-  if [[ -n ${CF_RUN_READ_ONLY-} && -s $dir/nodes ]]; then
-    effect=$($CF_AWK -F '\t' -v c="${${"${(@ps:\t:)${${(@f)result}[2]}}"[8]}% }" '$1 == "e" && $2 == c { print $3; exit }' $dir/nodes)
+  print -rl -- "$#home" "${home[@]}" "${views[@]}" > "$dir/tabs"
+}
+
+command_finder() {
+  emulate -L zsh
+  if [[ ${1-} == (-h|--help) ]]; then
+    _ui_usage command_finder '[keywords...]'
+    print -r -- '  Pick an alias, documented function or catalog command; the keywords start the search.'
+    print -r -- '  Enter insert · ^X run · Tab open · ^E expand · ^Y copy · ^S next view · Alt-1…9 jump to a view · ^R history · ^O source · ^/ preview'
+    print -r -- '  cf-doctor checks the setup.'
+    return 0
   fi
+  # Keywords start the search (cf::group sets its own CF_QUERY)
+  local CF_QUERY=${CF_QUERY-${*}}
+
+  # $WIDGET only exists inside a zle widget; when run as a command, use print -z
+  local -i in_zle=${+WIDGET}
+  if (( in_zle )); then
+    if [[ -z ${CF_GROUP-}${CF_TAG-}$CF_QUERY ]] && cf::context; then
+      zle reset-prompt
+      return 0
+    fi
+    zle -R "  loading..."
+  fi
+
+  local dir result effect='' CF_HOME refresh=''
+  local -a tabs
+  dir=$(mktemp -d) || return 1
+  {
+    if ! cf::reuse_views "$dir"; then
+      if [[ -n ${_cf_snapshot-} && -z ${CF_GROUP-}${CF_TAG-} ]]; then
+        refresh=1
+        # Discard a partially copied snapshot if copying failed.
+        command rm -rf -- "$dir"
+        dir=$(mktemp -d) || return 1
+      fi
+      cf::build_views "$dir" || return 1
+    fi
+    tabs=( "${(@f)$(<$dir/tabs)}" )
+    CF_HOME=$tabs[1]
+    result=$(cf::fzf $dir "${tabs[@]:1}" < $dir/view-All)
+    if [[ -n ${CF_RUN_READ_ONLY-} && -s $dir/nodes ]]; then
+      effect=$($CF_AWK -F '\t' -v c="${${"${(@ps:\t:)${${(@f)result}[2]}}"[8]}% }" '$1 == "e" && $2 == c { print $3; exit }' $dir/nodes)
+    fi
   } always {
     command rm -rf -- "$dir"
   }
@@ -181,6 +265,7 @@ command_finder() {
   local type=$f[1] name=$f[2] detail=$f[4] cmd=$f[8]
 
   if [[ -z $name ]]; then
+    [[ -z $refresh ]] || cf::prewarm
     (( in_zle )) && zle reset-prompt
     return 0
   fi
@@ -201,7 +286,10 @@ command_finder() {
   fi
 
   # a tool or an option is a step on the way to a command, not a selection
-  [[ $type == (tool|option) ]] || cf::history_add "$name" || _ui_warn 'cannot record the selection history'
+  if [[ $type != (tool|option) ]]; then
+    cf::history_add "$name" || _ui_warn 'cannot record the selection history'
+    [[ -z ${_cf_snapshot-} || -n ${CF_GROUP-}${CF_TAG-} ]] || cf::prewarm
+  fi
 
   if [[ $key == ctrl-x ]]; then
     # Run: replace the command line and accept it

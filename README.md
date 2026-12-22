@@ -184,6 +184,7 @@ Set these before sourcing the plugin.
 |---|---|---|
 | `CF_PATHS` | `~/.zshrc` `~/.config/zsh` | Files and directories to scan (directories: every `*.zsh` below them); `cf-doctor` is always listed |
 | `CF_SOURCES` | empty | JSONL files or commands that supply entries (see above); needs jq |
+| `CF_PREWARM` | `1` | Prepare file-backed views in the background on the first prompt and after a selection. Set to `0` to disable. Command sources always run on demand. |
 | `CF_RUN_READ_ONLY` | empty | `1`: Ctrl-X runs only what is declared read-only (see above) |
 | `CF_FUNCTION_ALL` | empty | awk regex of file paths whose public functions are listed even without `@desc` |
 | `CF_BINDKEY` | `^]` | Key that opens the picker; empty binds nothing |
