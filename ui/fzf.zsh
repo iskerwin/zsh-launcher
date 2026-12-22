@@ -77,6 +77,8 @@ cf::render() {
 # Preview card: ▍name › type, source and selection history, description, [section] expansion/usage (highlighted by bat / batcat)
 typeset -g CF_PREVIEW='
 t={1}; name={2}; desc={3}; detail={4}; file={5}; line={6}; uses={7}; ins={8}; kind={9}; now={11}
+# a command or tool keeps its help in H, the row only its line there
+case $detail in "$(printf "\037")"*) detail=$(sed -n "${detail#?}{p;q;}" "$H") ;; esac
 R="\033[0m"; B="\033[1m"; BL="\033[34m"; M="\033[35m"; C="\033[36m"; G="\033[90m"
 hl() { b=$(command -v bat || command -v batcat); if [ -n "$b" ]; then "$b" --language=zsh --style=plain --color=always --paging=never; else cat; fi | sed "s/^/  /"; }
 section() { printf "\n${M}[%s]${R}\n" "$1"; }
@@ -276,7 +278,7 @@ printf "change-prompt(%s %s )+reload(cat \"%s/%s\")+%schange-input-label:%s" "$1
     --bind="ctrl-r:transform:$hist" \
     "${jumps[@]}" "${maps[@]}" \
     --bind="ctrl-o:execute:$CF_OPEN" \
-    --preview="${CF_RUN_READ_ONLY:+E=${(qq)dir}/effects; }$CF_PREVIEW" \
+    --preview="H=${(qq)dir}/help; ${CF_RUN_READ_ONLY:+E=${(qq)dir}/effects; }$CF_PREVIEW" \
     --preview-window='right,45%,wrap,<100(down,45%,wrap)' \
     "${newer[@]}" )
   if [[ -z ${maps[(r)--print-query]-} ]]; then

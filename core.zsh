@@ -208,6 +208,12 @@ cf::build_views() {
     $CF_AWK -F '\t' -v t="$CF_TAG" '$13 == t' $dir/rows > $dir/group
     command mv -f $dir/group $dir/rows
   fi
+  # A command's help goes to $dir/help, one line each; the row keeps \x1f and its line number. The preview looks it
+  # up, and typed text reads it only when the rest finds too little (query.zsh), so the lists stay small
+  LC_ALL=C $CF_AWK -F '\t' -v OFS='\t' -v h=$dir/help '
+    $4 == "command" && $7 != "" { print $7 > h; $7 = "\037" ++n } { print }' $dir/rows > $dir/group
+  command mv -f $dir/group $dir/rows
+  [[ -f $dir/help ]] || : > $dir/help
   # all: grouped alias → function → command, by name within a group (so git-* / net-* stay together)
   # history: selected entries by frecency, ties by type and name
   LC_ALL=C $CF_AWK -F '\t' '$4 != "history"' $dir/rows |

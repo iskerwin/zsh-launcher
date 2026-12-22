@@ -380,8 +380,8 @@ cat > $tmp/map.jsonl <<'E'
 {"name": "demo bills sort [-n]", "desc": "打包发票", "path": "demo bills sort", "parent": "demo bills", "effect": "move", "options": [{"flag": "--until", "value": "month", "desc": "to a month"}, {"flag": "--kind", "preset": "软件", "desc": "software"}]}
 {"name": "demo bills", "path": "demo bills", "parent": "demo", "effect": "read"}
 {"name": "bills-old", "desc": "an old name"}
-{"name": "net-ip", "desc": "address", "effect": "read"}
-{"name": "weather", "desc": "today"}
+{"name": "net-ip", "desc": "address", "effect": "read", "help": ["usage: net-ip", "shows the subnet"]}
+{"name": "weather", "desc": "today", "help": ["not for bills"]}
 E
 source $here/sources/map.zsh
 source $here/ui/fzf.zsh
@@ -423,6 +423,14 @@ assert 'typed: stop words and leftovers go' 'demo bills sort [-n]' "${$(ask 帮�
 assert 'typed: the name comes first' 'net' "${$(ask net)%% |*}"
 assert 'typed: an ASCII word starts a word' '' "$(ask ort | grep -x 'sort')"
 assert 'typed: nothing holds it, fuzzy' 'weather' "${$(ask wthr)%% |*}"
+# help lives in its own file: the rows keep \x1f and the line, typed text reads it only when little else matches
+assert 'help: out of the rows' $'not for bills\nsort  files them\nusage: net-ip\x1eshows the subnet' "$(LC_ALL=C sort $tmp/m/help)"
+assert 'help: a row points at its line' "$(grep -n subnet $tmp/m/help | cut -d: -f1)" "$(awk -F '\t' '$2 == "net-ip" { print substr($4, 2); exit }' $tmp/m/find-Everything)"
+assert 'help: no row carries it' '' "$(cut -f4 $tmp/m/find-Everything $tmp/m/view-All | grep -v $'^\x1f[0-9]*$' | grep .)"
+assert 'help: found when nothing else has the word' 'net-ip' "$(ask subnet)"
+assert 'help: not read when enough lines match' '' "$(ask bills | grep -o weather)"
+command cp -f $tmp/m/find-Everything "$tmp/m/view-› demo help"
+assert 'help: a view whose name ends in help is still a list' 'net' "$(zsh -f $tmp/m/query.zsh $tmp/m '› demo help' net; head -1 $tmp/m/found | cut -f2)"
 print -rn -- '' > $tmp/m/found
 assert 'typed: ranked by the script, shown as it is' "reload-sync(cat \"$tmp/m/found\")+search:" "$(sh $tmp/m/change 发票 Work $tmp/m)"
 assert 'typed: a domain also has its commands' 'demo bills sort [-n]' "$(cut -f2 $tmp/m/found | grep demo)"
@@ -581,14 +589,16 @@ CF_SOURCES=()
 () {
   print -r -- $'net-ip\tread\nmv-all\tmove' > $tmp/eff
   pv() {
-    local s="E=$tmp/eff; $CF_PREVIEW" i
+    local s="H=$tmp/help; E=$tmp/eff; $CF_PREVIEW" i
     local -a v=( "$@" )
     for (( i = 11; i >= 1; i-- )); do s=${s//\{$i\}/${(qq)v[i]-}}; done
-    sh -c "$s" 2>&1 | sed $'s/\e\\[[0-9;]*m//g' | grep -F '^X'
+    sh -c "$s" 2>&1 | sed $'s/\e\\[[0-9;]*m//g' | if [[ -n ${PV_ALL-} ]]; then cat; else grep -F '^X'; fi
   }
   assert 'preview: read-only runs' '  ^X runs it (read-only)' "$(pv command net-ip '' '' '' '' '' net-ip)"
   assert 'preview: changes are inserted' '  ^X inserts it (changes: move)' "$(pv command mv-all '' '' '' '' '' mv-all)"
   assert 'preview: unknown is inserted' '  ^X inserts it (not marked read-only)' "$(pv alias ll '' 'ls -l' '' '' '' ll)"
+  print -r -- $'one\ntwo\x1eand more' > $tmp/help
+  assert 'preview: the help from its line' $'[usage]\n  two\n  and more' "$(PV_ALL=1 pv command x '' $'\x1f2' '' '' '' x | sed -n '/^\[usage\]/,/^  *$/p' | sed '/^\[inserts\]/,$d')"
   assert 'preview: arguments to fill in' '  ^X inserts it (arguments to fill in)' "$(pv command 'net-ip [if]' '' '' '' '' '' 'net-ip ')"
 }
 # One scan: an indented function needs its own @desc, nested helpers and test files stay out, unloaded functions go

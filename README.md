@@ -151,7 +151,7 @@ A program that knows what it offers can hand zsh-launcher its entries as JSON Li
 
 ### A map of tools
 
-With many entries, a feed can also say which tool each one belongs to. The picker still opens on the list of everything; Ctrl-S changes to the map and back. The map has one line per tool, grouped by domain, with a tab for each domain; Tab goes into a tool, then into a command and its options. In both, `Alt-<n>` goes to the other tabs, and typed text searches the tools and everything in them.
+With many entries, a feed can also say which tool each one belongs to. The picker still opens on the list of everything; Ctrl-S changes to the map and back. The map has one line per tool, grouped by domain, with a tab for each domain; Tab goes into a tool, then into a command and its options. In both, `Alt-<n>` goes to the other tabs, and typed text searches the tools and everything in them. A command's `help` is searched only when fewer than three entries hold every word.
 
 ```json
 {"type": "tool", "domain": "Work", "name": "bills", "title": "Expenses", "desc": "sort, pack", "insert": "bills ", "members": ["bills sort", "bills pack"], "keywords": ["invoice"]}

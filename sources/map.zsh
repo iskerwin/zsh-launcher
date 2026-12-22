@@ -170,6 +170,9 @@ cf::map_views() {
   done
   command rm -f -- $dir/view-$home
   local last line show far=${(l:200:)}   # keywords are searched, but pushed off the screen
+  local help
+  [[ -f $dir/help ]] || : > $dir/help
+  local -i at=$(( $(wc -l < $dir/help) ))   # a tool's help goes to $dir/help too (see cf::build_views)
   for d in $domains; do
     last=''
     for r in $rows; do
@@ -178,8 +181,10 @@ cf::map_views() {
       id="$d › $f[2]"   # the tool's own view, in the group field
       cf::fit "$f[2]" $wn; name=$REPLY
       cf::fit "$f[3]" $wt; title=$REPLY
+      help=''
+      [[ -n $f[5] ]] && { print -r -- "$f[5]" >> $dir/help; help=$'\x1f'$(( ++at )); }
       # the same fields as any entry: type name desc detail file line uses insert kind group status keywords
-      line="tool"$'\t'"$f[2]"$'\t'"$f[4]"$'\t'"$f[5]"$'\t'"$f[8]"$'\t'"$f[9]"$'\t\t'"$f[6]"$'\t'"$f[3]"$'\t'"$id"$'\t\t'"$f[7]"
+      line="tool"$'\t'"$f[2]"$'\t'"$f[4]"$'\t'"$help"$'\t'"$f[8]"$'\t'"$f[9]"$'\t\t'"$f[6]"$'\t'"$f[3]"$'\t'"$id"$'\t\t'"$f[7]"
       show="$CF_C[green]$name$CF_C[reset]  $CF_C[fg]$title$CF_C[reset]  $CF_C[dim]$f[4]$CF_C[reset]"
       print -r -- "$line"$'\t'"$show${f[7]:+$far$CF_C[dim]$f[7]$CF_C[reset]}" >> $dir/view-$d
       # on the home tab the domain is written once, beside its first tool; typed text finds a tool by its domain too
@@ -322,9 +327,11 @@ if (( ! $#groups && ! $#avoid )); then
   (( find )) && verbs+=( ${(ok)intent[(R)find]} )
   (( $#verbs )) && groups=( ${(pj:\x1d:)${(@u)verbs}} ) || groups=( ${=text} )
 fi
-# fields: 2 name, 3 desc, 4 help, 8 what it inserts, 9 view or title, 12 keywords, 14 the tool it belongs to. A tool's
+# fields: 2 name, 3 desc, 4 help (\x1f and its line in $dir/help), 8 what it inserts, 9 view or title, 12 keywords, 14 the tool it belongs to. A tool's
 # keywords are those of all its commands, so there they only find it: the command that has the word goes first
-LC_ALL=C $awk -F '\t' -v q="${(pj:\x1e:)groups}" -v away="${(pj:\x1e:)avoid}" -v exact="${(pj:\x1e:)only}" -v neg="${first[without]-}" -v mild=$(( look || find )) -v finder="${${(M)find:#1}:+$finder}" '
+# The help is read only when the rest finds fewer than three lines that hold every word
+rank() {
+LC_ALL=C $awk -F '\t' -v ef=$dir/effects -v hf=$dir/help -v q="${(pj:\x1e:)groups}" -v away="${(pj:\x1e:)avoid}" -v exact="${(pj:\x1e:)only}" -v neg="${first[without]-}" -v mild=$(( look || find )) -v finder="${${(M)find:#1}:+$finder}" '
   function has(w, t,   at, from, at0) {
     for (from = 1; (at = index(substr(t, from), w)) > 0; from += at) {
       at0 = from + at - 1
@@ -348,10 +355,12 @@ LC_ALL=C $awk -F '\t' -v q="${(pj:\x1e:)groups}" -v away="${(pj:\x1e:)avoid}" -v
     return 0
   }
   BEGIN { n = split(q, group, "\036"); skip = split(away, no, "\036"); says = split(exact, phrase, "\036"); without[neg] = 1 }
-  FILENAME ~ /effects$/ { effect[$1] = $2; next }
+  FILENAME == ef { effect[$1] = $2; next }
+  FILENAME == hf { help[FNR] = tolower($0); next }
   {
     name = tolower($2); head = name " " tolower($3) ($1 == "tool" ? " " tolower($9) : ""); keys = $1 == "tool" ? "" : tolower($12)
-    all = head " " tolower($12) " " tolower($4) " " tolower($9) " " tolower($14)
+    more = substr($4, 1, 1) == "\037" ? help[substr($4, 2) + 0] : tolower($4)
+    all = head " " tolower($12) " " more " " tolower($9) " " tolower($14)
     sum = 0; hit = 0
     for (i = 1; i <= n; i++) if (p = one(group[i])) { sum += p; hit++ }
     run = $8 != "" ? $8 : $2; sub(/ +$/, "", run)
@@ -361,8 +370,12 @@ LC_ALL=C $awk -F '\t' -v q="${(pj:\x1e:)groups}" -v away="${(pj:\x1e:)avoid}" -v
     for (i = 1; i <= skip; i++) sum += against(no[i])
     if (mild && effect[run] != "" && effect[run] != "read") sum -= 4
     print (hit == n ? 1 : 2) "\t" sum "\t" NR "\t" $0
-  }' $dir/effects $list | LC_ALL=C sort -t $'\t' -k1,1n -k2,2nr -k3,3n |
-  LC_ALL=C $awk -F '\t' '$1 == 1 || full < 3 { if ($1 == 1) full++; sub(/^[^\t]*\t[^\t]*\t[^\t]*\t/, ""); print }' > $dir/found
+  }' $dir/effects ${${(M)1:#1}:+$dir/help} $list | LC_ALL=C sort -t $'\t' -k1,1n -k2,2nr -k3,3n |
+  LC_ALL=C $awk -F '\t' -v d=$dir '$1 == 1 || full < 3 { if ($1 == 1) full++; sub(/^[^\t]*\t[^\t]*\t[^\t]*\t/, ""); print }
+    END { printf "%d", full > (d "/full") }' > $dir/found
+}
+rank 0
+(( $(<$dir/full) >= 3 )) || [[ ! -s $dir/help ]] || rank 1
 if [[ ! -s $dir/found ]]; then
   FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= fzf --ansi -d $'\t' --with-nth=13 --filter="$3" < $list > $dir/found
 fi
