@@ -14,16 +14,28 @@ cf::history_file() {
 # command-finder's own commands (cf-doctor) are listed whatever CF_PATHS says
 typeset -g CF_OWN_FILES=${${(%):-%x}:A:h}/doctor.zsh
 
+# Files a CF_PATHS directory holds that are not scanned (a zsh pattern matched against the file name):
+# test files, whose functions and comments belong to the tests. A file named in CF_PATHS itself is always scanned
+(( ${+CF_PATHS_SKIP} )) || typeset -g CF_PATHS_SKIP='(test|tests)(|[-_]*).zsh|*[-_]test.zsh'
+
+# The *.zsh files under directory $1, less CF_PATHS_SKIP → $reply
+cf::dir_files() {
+  reply=( $1/**/*.zsh(N.) )
+  [[ -n $CF_PATHS_SKIP ]] && reply=( ${reply:#*/(${~CF_PATHS_SKIP})} )
+}
+
 # Every *.zsh under the CF_PATHS directories, plus CF_PATHS entries that are files (deduplicated),
 # plus command-finder's own commands
 cf::files() {
   local -aU files
   local d
+  local -a reply
   for d in $CF_PATHS; do
     if [[ -f $d ]]; then
       files+=( $d )
     else
-      files+=( $d/**/*.zsh(N.) )
+      cf::dir_files $d
+      files+=( $reply )
     fi
   done
   files+=( $CF_OWN_FILES )

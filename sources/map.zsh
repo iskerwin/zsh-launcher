@@ -32,7 +32,7 @@ cf::feed_raw() {
 # REPLY: a directory with rows (cf::feed_rows) and, when the feed has a map, what cf::map_parse writes.
 # Fails, and the caller reads the sources itself, when a source is a command (its output may change at any time),
 # a file is missing, or nothing can be written. Raise CF_FEED_FORMAT when what jq writes changes.
-typeset -g CF_FEED_FORMAT=1
+typeset -g CF_FEED_FORMAT=2
 cf::feed_cache() {
   emulate -L zsh
   (( $#CF_SOURCES )) || return 1
@@ -77,12 +77,14 @@ cf::map_read() {
   [[ -f $dir/feed ]] && { cf::map_parse $dir; return }
   cf::feed_cache || return 1
   [[ -s $REPLY/map-tools ]] || return 1
-  command cp -- $REPLY/map-*(N) $REPLY/words $REPLY/nodes $dir/
+  command cp -- $REPLY/map-*(N) $REPLY/words $REPLY/words.zsh $REPLY/nodes $REPLY/effects $dir/
 }
 
 # Read the feed lines in $1/feed. Write $1/map-tools (domain, name, title, desc, help, insert, keywords, file, line),
 # $1/map-members (tool, member, - when only searched), $1/map-more (name, keywords), $1/map-names (home, other),
-# $1/words (one a line, synonyms tab-separated, stop words after "-", intents after "+"), $1/nodes (c parent name | o path flag value desc preset | e insert effect). Fails when there is no map.
+# $1/words (one a line, synonyms tab-separated, stop words after "-", intents after "+") and $1/words.zsh (the same,
+# ready for query.zsh), $1/nodes (c parent name | o path flag value desc preset | e insert effect) and $1/effects
+# (insert effect). Fails when there is no map.
 cf::map_parse() {
   local dir=$1
   jq -Rr --arg home "$HOME" '
@@ -117,9 +119,37 @@ cf::map_parse() {
     else empty end' $dir/feed | $CF_AWK -F '\t' -v d="$dir" '
       { f = $1 == "tool" ? "map-tools" : $1 == "member" ? "map-members" : $1 == "names" ? "map-names" : $1 == "more" ? "map-more" : $1 == "word" ? "words" : "nodes"
         sub(/^[^\t]*\t/, ""); print > (d "/" f) }'
+  : >> $dir/nodes
+  $CF_AWK -F '\t' '$1 == "e" { print $2 "\t" $3 }' $dir/nodes > $dir/effects
   [[ -s $dir/map-tools ]] || return 1
   [[ -s $dir/map-names ]] || print -r -- $'Tools\tOther' > $dir/map-names
-  : >> $dir/map-members >> $dir/map-more >> $dir/words >> $dir/nodes
+  : >> $dir/map-members >> $dir/map-more >> $dir/words
+  cf::words_compile $dir
+}
+
+# $1/words as the tables query.zsh needs, in $1/words.zsh: parsed once per feed, not once per key typed.
+# known: a word → itself and its synonyms (\x1d-separated); stop: words to drop; intent: a word → its intent;
+# first: an intent → its first word; finder: the command that finds anything
+cf::words_compile() {
+  emulate -L zsh
+  local dir=$1 line word others finder=''
+  local -a parts
+  local -A known stop intent first
+  while IFS= read -r line; do
+    parts=( "${(@ps:\t:)${(L)line}}" )
+    if [[ $parts[1] == - ]]; then stop[$parts[2]]=1; continue; fi
+    if [[ $parts[1] == + ]]; then
+      if [[ $parts[2] == finder ]]; then finder=$parts[3]; continue; fi
+      intent[$parts[3]]=$parts[2]
+      : ${first[$parts[2]]:=$parts[3]}
+      continue
+    fi
+    for word in $parts; do
+      others=${(pj:\x1d:)${(@)parts:#$word}}   # the word typed goes first
+      known[$word]=$word${others:+$'\x1d'$others}
+    done
+  done < $dir/words
+  typeset -p known stop intent first finder > $dir/words.zsh
 }
 
 # Lists for the map, from the rendered view-All: view-<home>, view-<domain> (one line per tool), "view-<domain> › <tool>"
@@ -244,26 +274,12 @@ cf::query_script() {
 emulate -R zsh
 setopt extendedglob
 local dir=$1 view=$2 text=${(L)3} line token word part rest list others
-local -A known stop intent first
 local -a words parts found left groups avoid only verbs
 local -i n skipped look=0 find=0
-local mark marked kind finder
+local mark marked kind
 print -rn -- "$view" > $dir/asked
 list="$dir/find-$view"; [[ -f $list ]] || list="$dir/view-$view"
-while IFS= read -r line; do
-  parts=( "${(@ps:\t:)${(L)line}}" )
-  if [[ $parts[1] == - ]]; then stop[$parts[2]]=1; continue; fi
-  if [[ $parts[1] == + ]]; then
-    if [[ $parts[2] == finder ]]; then finder=$parts[3]; continue; fi
-    intent[$parts[3]]=$parts[2]
-    : ${first[$parts[2]]:=$parts[3]}
-    continue
-  fi
-  for word in $parts; do
-    others=${(pj:\x1d:)${(@)parts:#$word}}   # the word typed goes first
-    known[$word]=$word${others:+$'\x1d'$others}
-  done
-done < $dir/words
+source $dir/words.zsh   # known, stop, intent, first, finder (cf::words_compile)
 # plain ASCII and the rest, apart: 查ip is 查 and ip
 for token in ${=text}; do
   while [[ -n $token ]]; do
@@ -332,7 +348,7 @@ LC_ALL=C $awk -F '\t' -v q="${(pj:\x1e:)groups}" -v away="${(pj:\x1e:)avoid}" -v
     return 0
   }
   BEGIN { n = split(q, group, "\036"); skip = split(away, no, "\036"); says = split(exact, phrase, "\036"); without[neg] = 1 }
-  FILENAME ~ /nodes$/ { if ($1 == "e") effect[$2] = $3; next }
+  FILENAME ~ /effects$/ { effect[$1] = $2; next }
   {
     name = tolower($2); head = name " " tolower($3) ($1 == "tool" ? " " tolower($9) : ""); keys = $1 == "tool" ? "" : tolower($12)
     all = head " " tolower($12) " " tolower($4) " " tolower($9) " " tolower($14)
@@ -345,7 +361,7 @@ LC_ALL=C $awk -F '\t' -v q="${(pj:\x1e:)groups}" -v away="${(pj:\x1e:)avoid}" -v
     for (i = 1; i <= skip; i++) sum += against(no[i])
     if (mild && effect[run] != "" && effect[run] != "read") sum -= 4
     print (hit == n ? 1 : 2) "\t" sum "\t" NR "\t" $0
-  }' $dir/nodes $list | LC_ALL=C sort -t $'\t' -k1,1n -k2,2nr -k3,3n |
+  }' $dir/effects $list | LC_ALL=C sort -t $'\t' -k1,1n -k2,2nr -k3,3n |
   LC_ALL=C $awk -F '\t' '$1 == 1 || full < 3 { if ($1 == 1) full++; sub(/^[^\t]*\t[^\t]*\t[^\t]*\t/, ""); print }' > $dir/found
 if [[ ! -s $dir/found ]]; then
   FZF_DEFAULT_OPTS= FZF_DEFAULT_OPTS_FILE= fzf --ansi -d $'\t' --with-nth=13 --filter="$3" < $list > $dir/found

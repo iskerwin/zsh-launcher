@@ -71,7 +71,7 @@ plug "zsh-users/zsh-syntax-highlighting"    # 5. widget-wrapping plugins last
 
 | Key | Action |
 |---|---|
-| `Ctrl-]` | Open the picker (also `command_finder`; you can add `alias zl=command_finder`) |
+| `Ctrl-]` | Open the picker (also `command_finder`; you can add `alias zl=command_finder`). A word being typed (`net`) is the starting search, and what you pick replaces it |
 | `Enter` | Insert into the command line |
 | `Ctrl-X` | Run it |
 | `Ctrl-E` | Insert an alias's expansion instead of its name |
@@ -112,7 +112,7 @@ mkcd() { mkdir -p -- "$1" && cd -- "$1"; }
 # docker compose logs -f <service>         # Follow a service's logs
 ```
 
-Functions starting with `_` or containing `::` are treated as internal and never listed. Catalog lines need at least two spaces before the second `#`; the inserted text stops at the first ` <` or ` [` placeholder.
+Functions starting with `_` or containing `::` are treated as internal and never listed, nor are functions the shell does not have (defined under a condition that did not hold). An indented definition (inside an `if`) needs its own `@desc`, so helpers nested in a function stay out. Catalog lines need at least two spaces before the second `#`; the inserted text stops at the first ` <` or ` [` placeholder.
 
 ### Catalogs with views
 
@@ -164,7 +164,7 @@ With many entries, a feed can also say which tool each one belongs to. The picke
 - Text in a language without spaces is cut into the `words` (longest first), `synonyms` stand in for each other and `stop` words are dropped, so word order does not matter.
 - `intent` in the `map` line lists words that say what is wanted: `{"only": ["只"], "without": ["不"], "look": ["看"], "find": ["找"], "finder": "tidy find"}`. `only` and `without` are read with the word after them, the way a description would say it (「只打包」 finds the command that only packs). `look` and `find` put entries whose `effect` changes something lower; `find` puts the `finder` first.
 
-Set `CF_RUN_READ_ONLY=1` to let Ctrl-X run only what is known to change nothing: entries with `"effect": "read"` and the names a tool lists in `reads`, with no argument left to type. Anything else goes on the command line instead.
+Set `CF_RUN_READ_ONLY=1` to let Ctrl-X run only what is known to change nothing: entries with `"effect": "read"` and the names a tool lists in `reads`, with no argument left to type. Anything else goes on the command line instead; the preview says which one Ctrl-X will do.
 
 ### Contextual editing
 
@@ -183,8 +183,9 @@ Set these before sourcing the plugin.
 | Variable | Default | Meaning |
 |---|---|---|
 | `CF_PATHS` | `~/.zshrc` `~/.config/zsh` | Files and directories to scan (directories: every `*.zsh` below them); `cf-doctor` is always listed |
+| `CF_PATHS_SKIP` | `(test\|tests)(\|[-_]*).zsh\|*[-_]test.zsh` | zsh pattern of file names a `CF_PATHS` directory holds that are not scanned (a file named in `CF_PATHS` is always scanned); empty: none skipped |
 | `CF_SOURCES` | empty | JSONL files or commands that supply entries (see above); needs jq |
-| `CF_PREWARM` | `1` | Prepare file-backed views in the background on the first prompt and after a selection. Set to `0` to disable. Command sources always run on demand. |
+| `CF_PREWARM` | `1` | Prepare file-backed views in the background on the first prompt and after a selection (also without `CF_SOURCES`). Set to `0` to disable. Command sources always run on demand. Snapshots left by shells that ended without exiting are removed. |
 | `CF_RUN_READ_ONLY` | empty | `1`: Ctrl-X runs only what is declared read-only (see above) |
 | `CF_FUNCTION_ALL` | empty | awk regex of file paths whose public functions are listed even without `@desc` |
 | `CF_BINDKEY` | `^]` | Key that opens the picker; empty binds nothing |

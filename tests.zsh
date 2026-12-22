@@ -14,6 +14,7 @@ assert() {
 source $here/lib/utils.zsh
 source $here/lib/ui-fallback.zsh
 source $here/sources/history.zsh
+source $here/sources/scan.zsh
 source $here/sources/function.zsh
 source $here/sources/map.zsh
 source $here/sources/feed.zsh
@@ -72,6 +73,7 @@ row() { print -r -- "${(pj:\x1f:)@}"; }
 cf::history_scores() { row zcmd 1 1 0; row bfn 5 2 0; row yal 1 1 0; }
 cf::source_alias() { row alias yal '' x '' 1; row alias Bal '' x '' 2; }
 cf::source_function() { row function bfn '' bfn '' 3; row function afn '' afn '' 4; }
+afn() { :; }; bfn() { :; }   # listed functions must exist
 cf::source_command() { row command Ctrl-a '' '' '' 5; row command zcmd '' '' '' 6; row command acmd '' '' '' 7; }
 cf::render() { cat; }
 cf::fzf() { cut -f2 > "$tmp/all"; cut -f2 "$1/view-History" > "$tmp/history"; }
@@ -127,7 +129,7 @@ assert 'custom launcher key' '"^G" command_finder' \
 out=$(env -u ZSH_UI_DIR PATH=$newfzf:$PATH HOME=$tmp XDG_STATE_HOME=$tmp/st $commands[zsh] -f -c 'CF_PATHS=( $2 $3/missing ); source $1/command-finder.plugin.zsh; cf-doctor; print -r -- "rc=$?"' _ ${here:-$PWD} $here/core.zsh $tmp 2>&1 </dev/null || true)
 assert 'cf-doctor with fzf 0.66: exits 0' 1 "$(print -r -- $out | grep -c '^rc=0')"
 out2=$(env -u ZSH_UI_DIR PATH=$newfzf:$PATH HOME=$tmp XDG_STATE_HOME=$tmp/st $commands[zsh] -f -c 'CF_PATHS=( $2 ); source $1/command-finder.plugin.zsh; cf-doctor' _ ${here:-$PWD} $here/sources 2>&1 </dev/null || true)
-assert 'cf-doctor: counts the *.zsh files in a directory' 1 "$(print -r -- $out2 | grep -c 'sources/  7 \*.zsh')"
+assert 'cf-doctor: counts the *.zsh files in a directory' 1 "$(print -r -- $out2 | grep -c 'sources/  8 \*.zsh')"
 assert 'cf::files always lists cf-doctor' 1 "$(CF_PATHS=( $tmp/none ) CF_OWN_FILES=$here/lib/doctor.zsh; cf::files | grep -c '/lib/doctor.zsh$')"
 assert 'cf-doctor: missing CF_PATHS entry is flagged' 1 "$(print -r -- $out | grep -c 'missing  does not exist')"
 # Catalog directives: @kind gives the lines below it a view, @source and @help attach to the line above
@@ -237,6 +239,9 @@ cf::fzf() { print -r -- $'\ncommand\tran\t\t\t\t\t\tprint -r -- ran > '"$tmp/ran
 cf::history_add() { :; }
 cf::tag --run work-tools
 assert 'cf::tag --run: Enter ran the selection' ran "$(<$tmp/ran)"
+cf::fzf() { print -r -- $'\ncommand\tgit\t\t\t\t\t\tprint -r -- HEAD~1 a#b ^c > '"$tmp/ran"; }
+cf::tag --run work-tools
+assert 'cf::tag --run: the command runs with plain options' 'HEAD~1 a#b ^c' "$(<$tmp/ran)"
 # --run outside zle: Ctrl-E, and Enter on an entry whose arguments were cut, hand the command to the next prompt
 TTY=/dev/ttys042
 cf::fzf() { print -r -- $'ctrl-e\ncommand\ttidy find\t\t\t\t\t\ttidy find'; }
@@ -428,6 +433,9 @@ ask 打包 > /dev/null
   local top="$(head -1 $tmp/m/found)" low="$(sed -n 2p $tmp/m/found)"
   assert 'answer: a stale line gives way to the best match' $'\n'"$top" "$(cf::map_answer $tmp/m $'打包\n\nstale')"
   assert 'answer: a line that matches is kept' $'ctrl-y\n'"$low" "$(cf::map_answer $tmp/m $'打包\nctrl-y\n'"$low")"
+  local plain=$(print -r -- "$low" | sed $'s/\e\\[[0-9;]*m//g')   # fzf --ansi prints the line without its colors
+  [[ $plain != $low ]]
+  assert 'answer: the line fzf printed, without colors, is kept' $'\n'"$plain" "$(cf::map_answer $tmp/m $'打包\n\n'"$plain")"
   assert 'answer: nothing typed, the line as it is' $'\nany' "$(cf::map_answer $tmp/m $'\n\nany')"
 }
 # under puts an entry inside a command, keywords adds words to a function
@@ -530,5 +538,72 @@ CF_SOURCES=()
   CF_SOURCES=( "touch $tmp/unexpected" )
   assert 'cached map: no command sources' miss "$(cf::view_stamp || print miss)"
   [[ ! -e $tmp/unexpected ]]
+  assert 'cached map: the scripts are prepared too' 'change effects open.zsh query.zsh words.zsh' \
+    "$(cd $_cf_snapshot && print -r -- change effects open.zsh query.zsh words.zsh(N))"
+  CF_SOURCES=()
+  assert 'prepared without CF_SOURCES' ok "$(cf::view_stamp && print ok)"
+  # sample has a @desc but is not defined: defining it later makes the snapshot stale
+  (( ! $+functions[sample] ))
+  source $here/sources/function.zsh   # the real one, not the stub above
+  cf::build_views $_cf_snapshot
+  cf::view_stamp; print -r -- "$REPLY" > $_cf_snapshot/ready
+  assert 'cached: reused while functions stay' hit "$(cf::reuse_views $tmp/reused && print hit)"
+  sample() { :; }
+  assert 'cached: a scanned function defined later invalidates it' miss "$(cf::reuse_views $tmp/reused || print miss)"
+  unfunction sample
 }
+# Snapshots of shells that are gone are swept; this shell's own is kept
+() {
+  local TMPDIR=$tmp/tmpd dead
+  ( : ) & dead=$!; wait $dead
+  command mkdir -p $TMPDIR/zl-$dead.AAAAAAAA $TMPDIR/zl-$$.BBBBBBBB $TMPDIR/zl-check-1
+  cf::sweep_snapshots
+  assert 'sweep: only snapshots of ended shells' "zl-$$.BBBBBBBB zl-check-1" "$(cd $TMPDIR && print -r -- zl-*(N))"
+}
+# A word being typed is the query, and the pick takes its place
+() {
+  local -a CF_SOURCES=() CF_PATHS=( $tmp/config )
+  local WIDGET=x LBUFFER='sudo sam' RBUFFER=''
+  zle() { :; }
+  cf::fzf() { builtin print -r -- "$CF_QUERY" > $tmp/q; builtin print -r -- $'\nfunction\tsample\tdesc\tsample [arg]\t\t\t\tsample '; }
+  command_finder
+  assert 'typed word: the query' sam "$(<$tmp/q)"
+  assert 'typed word: replaced by the pick' 'sudo sample ' "$LBUFFER"
+  LBUFFER='ls $(pw'
+  command_finder
+  assert 'not a plain word: kept, nothing looked for' '|ls $(pwsample ' "$(<$tmp/q)|$LBUFFER"
+  LBUFFER='git '
+  command_finder
+  assert 'after a space: added' '|git sample ' "$(<$tmp/q)|$LBUFFER"
+  unfunction zle
+}
+# The preview says what Ctrl-X does with CF_RUN_READ_ONLY
+() {
+  print -r -- $'net-ip\tread\nmv-all\tmove' > $tmp/eff
+  pv() {
+    local s="E=$tmp/eff; $CF_PREVIEW" i
+    local -a v=( "$@" )
+    for (( i = 11; i >= 1; i-- )); do s=${s//\{$i\}/${(qq)v[i]-}}; done
+    sh -c "$s" 2>&1 | sed $'s/\e\\[[0-9;]*m//g' | grep -F '^X'
+  }
+  assert 'preview: read-only runs' '  ^X runs it (read-only)' "$(pv command net-ip '' '' '' '' '' net-ip)"
+  assert 'preview: changes are inserted' '  ^X inserts it (changes: move)' "$(pv command mv-all '' '' '' '' '' mv-all)"
+  assert 'preview: unknown is inserted' '  ^X inserts it (not marked read-only)' "$(pv alias ll '' 'ls -l' '' '' '' ll)"
+  assert 'preview: arguments to fill in' '  ^X inserts it (arguments to fill in)' "$(pv command 'net-ip [if]' '' '' '' '' '' 'net-ip ')"
+}
+# One scan: an indented function needs its own @desc, nested helpers and test files stay out, unloaded functions go
+(
+  for f in scan alias function command; do source $here/sources/$f.zsh; done
+  command mkdir -p $tmp/scan
+  print -r -- $'if true; then\n  # @desc: Inside an if\n  inner() { :; }\nfi\nouter() {\n  helper() { :; }\n}' > $tmp/scan/a.zsh
+  print -r -- $'# @desc: From a test\ntested() { :; }' > $tmp/scan/tests.zsh
+  CF_PATHS=( $tmp/scan ) CF_FUNCTION_ALL='/a\.zsh$'
+  assert 'scan: indented with @desc, nested without' 'inner outer' "${(j: :)${(f)$(cf::source_function | cut -d$CF_SEP -f2)}}"
+  CF_PATHS=( $tmp/scan/tests.zsh )
+  assert 'scan: a test file named in CF_PATHS is read' tested "$(cf::source_function | cut -d$CF_SEP -f2)"
+  CF_PATHS=( $tmp/scan )
+  inner() { :; }
+  cf::history_scores() { :; }
+  assert 'collect: only functions the shell has' inner "$(cf::collect | cut -f5)"
+)
 builtin print -r -- "$passed passed"

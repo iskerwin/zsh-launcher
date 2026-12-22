@@ -79,7 +79,7 @@ cf-doctor() {
     if [[ -f $p ]]; then
       _ui_ok "${p/#$HOME/~}"
     elif [[ -d $p ]]; then
-      zfiles=( $p/**/*.zsh(N.) ); n=${#zfiles}
+      cf::dir_files $p; zfiles=( $reply ); n=${#zfiles}
       if (( n )); then _ui_ok "${p/#$HOME/~}/  ${g}$n *.zsh${r}"
       else _ui_warn "${p/#$HOME/~}/  ${g}no *.zsh files${r}"; fi
     else

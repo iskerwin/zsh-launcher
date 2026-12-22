@@ -19,6 +19,7 @@ cf::collect() {
   local -i seq=0
   local -A order=( alias 1 function 2 command 3 history 4 )
   local n s c l d t name desc detail file line kind group cmd words ins key
+  local _cf_scan=$(cf::scan)   # cf::source_alias, _function and _command share one pass over the files
 
   cf::history_scores | while IFS=$CF_SEP read -r n s c l; do
     score[$n]=$s
@@ -47,6 +48,10 @@ cf::collect() {
           [[ $ins != $name ]] && ins+=' '
           ;;
         function)
+          # a function the shell does not have (defined under a condition that did not hold) cannot be run;
+          # cf::build_views keeps which ones were there, so a snapshot is not reused once that changes
+          (( ${+_cf_fn_seen} )) && _cf_fn_seen+=( "$name"$'\t'"$+functions[$name]" )
+          (( $+functions[$name] )) || continue
           ins=$name
           if [[ -n ${CF_FUNCTION_VIEW_FILES-} && $file =~ $CF_FUNCTION_VIEW_FILES ]]; then
             kind=${CF_FUNCTION_VIEW-}
@@ -89,9 +94,10 @@ cf::tag() {
 }
 
 # Keep the prepared lists private to this shell. Never pre-run dynamic sources.
+# Without CF_SOURCES every list comes from files, so they can always be prepared.
 cf::view_stamp() {
   emulate -L zsh
-  (( $#CF_SOURCES && $+commands[jq] )) || return 1
+  (( ! $#CF_SOURCES || $+commands[jq] )) || return 1
   zmodload -F zsh/stat b:zstat || return 1
   zmodload zsh/datetime || return 1
   local src hist=$(cf::history_file) f
@@ -120,8 +126,9 @@ cf::prewarm() {
   emulate -L zsh
   unsetopt bgnice
   cf::clear_snapshot
+  cf::sweep_snapshots
   [[ ${CF_PREWARM-1} == 1 && -z ${CF_GROUP-}${CF_TAG-}${CF_FEED-} ]] || return 0
-  (( $#CF_SOURCES && $+commands[jq] )) || return 0
+  (( ! $#CF_SOURCES || $+commands[jq] )) || return 0
   local src
   for src in "${CF_SOURCES[@]}"; do [[ -f $src ]] || return 0; done
   typeset -g _cf_snapshot=$(mktemp -d "${TMPDIR:-/tmp}/zl-$$.XXXXXXXX")
@@ -135,6 +142,17 @@ cf::prewarm() {
   ) </dev/null >/dev/null 2>&1 &!
 }
 
+# Snapshots of shells that ended without zshexit (a closed window, a kill): only our own, of no running process
+cf::sweep_snapshots() {
+  emulate -L zsh
+  setopt extendedglob
+  local d
+  for d in ${TMPDIR:-/tmp}/zl-<->.????????(N/U); do
+    [[ ${${d:t}[4,-10]} == $$ ]] && continue
+    kill -0 ${${d:t}[4,-10]} 2>/dev/null || command rm -rf -- "$d"
+  done
+}
+
 cf::first_prompt() {
   add-zsh-hook -d precmd cf::first_prompt
   cf::prewarm
@@ -144,8 +162,15 @@ cf::reuse_views() {
   local REPLY
   [[ ${CF_PREWARM-1} == 1 && -n ${_cf_snapshot-} && -f $_cf_snapshot/ready && -z ${CF_GROUP-}${CF_TAG-}${CF_FEED-} ]] || return 1
   cf::view_stamp && [[ "$(<$_cf_snapshot/ready)" == "$REPLY" ]] || return 1
-  # fzf writes drill-down and navigation files. Give every invocation its own copy.
-  command cp -R -- "$_cf_snapshot/." "$1/" && [[ -s $1/tabs && -f $1/view-All ]]
+  # a scanned function defined or removed since (a deferred plugin, source, unfunction) changes the lists
+  local fn
+  for fn in "${(@f)$(<$_cf_snapshot/functions)}"; do
+    [[ -z $fn || $+functions[${fn%$'\t'*}] == ${fn##*$'\t'} ]] || return 1
+  done
+  # fzf writes drill-down and navigation files. Give every invocation its own copy:
+  # a clone where the file system has them (APFS -c, btrfs/XFS --reflink), a plain copy elsewhere
+  { command cp -Rc -- "$_cf_snapshot/." "$1/" || command cp -R --reflink=auto -- "$_cf_snapshot/." "$1/" ||
+    command cp -R -- "$_cf_snapshot/." "$1/"; } 2>/dev/null && [[ -s $1/tabs && -f $1/view-All ]]
 }
 
 cf::build_views() {
@@ -170,7 +195,9 @@ cf::build_views() {
       cf::map_read $dir
     fi
   fi
+  local -a _cf_fn_seen
   cf::collect > $dir/rows || { _ui_err 'cannot read the command catalog'; return 1; }
+  print -rl -- $_cf_fn_seen > $dir/functions   # each scanned function and whether the shell had it
   # cf::group keeps only the <prefix>-* entries
   if [[ -n ${CF_GROUP-} ]]; then
     $CF_AWK -F '\t' -v p="$CF_GROUP-" 'index($5, p) == 1' $dir/rows > $dir/group
@@ -209,6 +236,7 @@ cf::build_views() {
   if [[ -n $map ]]; then
     cf::map_views $dir
     home=( $reply )
+    cf::map_scripts $dir
   fi
   print -rl -- "$#home" "${home[@]}" "${views[@]}" > "$dir/tabs"
 }
@@ -227,10 +255,18 @@ command_finder() {
 
   # $WIDGET only exists inside a zle widget; when run as a command, use print -z
   local -i in_zle=${+WIDGET}
+  local word=''
   if (( in_zle )); then
     if [[ -z ${CF_GROUP-}${CF_TAG-}$CF_QUERY ]] && cf::context; then
       zle reset-prompt
       return 0
+    fi
+    # A word being typed (net|) is what to look for, and the pick takes its place (not netnet-ip).
+    # Only a plain word: anything a shell would read differently stays on the line as it is
+    # (no extendedglob here: a command run with eval below would inherit it, and HEAD~1 would be a pattern)
+    if [[ -z $CF_QUERY && -z ${RBUFFER-} && ${LBUFFER-} =~ '(^|[[:space:]])([[:alnum:]_.:/@+-]+)$' ]]; then
+      word=$match[2]
+      CF_QUERY=$word
     fi
     zle -R "  loading..."
   fi
@@ -251,8 +287,8 @@ command_finder() {
     tabs=( "${(@f)$(<$dir/tabs)}" )
     CF_HOME=$tabs[1]
     result=$(cf::fzf $dir "${tabs[@]:1}" < $dir/view-All)
-    if [[ -n ${CF_RUN_READ_ONLY-} && -s $dir/nodes ]]; then
-      effect=$($CF_AWK -F '\t' -v c="${${"${(@ps:\t:)${${(@f)result}[2]}}"[8]}% }" '$1 == "e" && $2 == c { print $3; exit }' $dir/nodes)
+    if [[ -n ${CF_RUN_READ_ONLY-} && -s $dir/effects ]]; then
+      effect=$($CF_AWK -F '\t' -v c="${${"${(@ps:\t:)${${(@f)result}[2]}}"[8]}% }" '$1 == c { print $2; exit }' $dir/effects)
     fi
   } always {
     command rm -rf -- "$dir"
@@ -264,7 +300,8 @@ command_finder() {
   local -a f=( "${(@ps:\t:)lines[2]}" )   # quotes + @ keep empty fields
   local type=$f[1] name=$f[2] detail=$f[4] cmd=$f[8]
 
-  if [[ -z $name ]]; then
+  # a tool with no command of its own opens with Tab: there is nothing to put on the line
+  if [[ -z $name || ( $type == tool && -z $cmd ) ]]; then
     [[ -z $refresh ]] || cf::prewarm
     (( in_zle )) && zle reset-prompt
     return 0
@@ -301,7 +338,7 @@ command_finder() {
       eval "${cmd% }"
     fi
   elif (( in_zle )); then
-    LBUFFER+=$cmd
+    LBUFFER=${LBUFFER%"$word"}$cmd
     zle reset-prompt
   elif [[ -n ${CF_RUN-} ]]; then
     # started by a program in its own shell: print -z would be lost when that shell exits,

@@ -71,7 +71,7 @@ plug "zsh-users/zsh-syntax-highlighting"    # 5. 包装 widget 的插件放最�
 
 | 按键 | 作用 |
 |---|---|
-| `Ctrl-]` | 打开选择器（也可以用 `command_finder`；可加上 `alias zl=command_finder`） |
+| `Ctrl-]` | 打开选择器（也可以用 `command_finder`；可加上 `alias zl=command_finder`）。正在输入的词（如 `net`）作为初始搜索，选中的条目替换它 |
 | `Enter` | 插入到命令行 |
 | `Ctrl-X` | 直接执行 |
 | `Ctrl-E` | 插入 alias 展开后的内容而不是名字 |
@@ -112,7 +112,7 @@ mkcd() { mkdir -p -- "$1" && cd -- "$1"; }
 # docker compose logs -f <service>         # Follow a service's logs
 ```
 
-以 `_` 开头或包含 `::` 的函数视为内部函数，从不列出。目录行在第二个 `#` 前至少要有两个空格；插入的文本到第一个 ` <` 或 ` [` 占位符为止。
+以 `_` 开头或包含 `::` 的函数视为内部函数，从不列出；当前 shell 里没有定义的函数（条件不成立没定义）也不列出。缩进的定义（如写在 `if` 里）要有自己的 `@desc` 才列出，函数内部的辅助函数因此不会混进来。目录行在第二个 `#` 前至少要有两个空格；插入的文本到第一个 ` <` 或 ` [` 占位符为止。
 
 ### 带视图的目录
 
@@ -164,7 +164,7 @@ mkcd() { mkdir -p -- "$1" && cd -- "$1"; }
 - 中文等不用空格分词的文字，按 `words` 取最长的词切开；`synonyms` 里的词可以互相代替，`stop` 里的词丢掉，所以词序不影响结果。
 - `map` 行的 `intent` 列出表示意图的词：`{"only": ["只"], "without": ["不"], "look": ["看"], "find": ["找"], "finder": "tidy find"}`。`only`、`without` 和后面的词连起来，按说明里的写法找（「只打包」先找只打包的命令）；`look`、`find` 让 `effect` 会改东西的条目靠后，`find` 还把 `finder` 排在最前。
 
-设 `CF_RUN_READ_ONLY=1` 后，Ctrl-X 只直接运行确定不改东西、也没有参数要填的：写了 `"effect": "read"` 的条目，和工具在 `reads` 里列出的名字。其余改为填到命令行。
+设 `CF_RUN_READ_ONLY=1` 后，Ctrl-X 只直接运行确定不改东西、也没有参数要填的：写了 `"effect": "read"` 的条目，和工具在 `reads` 里列出的名字。其余改为填到命令行；预览里会写明 Ctrl-X 是运行还是填入。
 
 ### 在命令行里逐层选择
 
@@ -182,11 +182,12 @@ mkcd() { mkdir -p -- "$1" && cd -- "$1"; }
 | 变量 | 默认值 | 含义 |
 |---|---|---|
 | `CF_PATHS` | `~/.zshrc` `~/.config/zsh` | 要扫描的文件和目录（目录：其下所有 `*.zsh`）；`cf-doctor` 总会列出 |
+| `CF_PATHS_SKIP` | `(test\|tests)(\|[-_]*).zsh\|*[-_]test.zsh` | `CF_PATHS` 目录里不扫描的文件名（zsh 模式；直接写在 `CF_PATHS` 里的文件总会扫描）；设为空则不跳过 |
 | `CF_FUNCTION_ALL` | 空 | 文件路径的 awk 正则，匹配文件中的公开函数即使没有 `@desc` 也会列出 |
 | `CF_BINDKEY` | `^]` | 打开选择器的按键；为空则不绑定 |
 | `CF_HISTORY_MAX` | `1000` | 在 `${XDG_STATE_HOME:-~/.local/state}/command-finder/history` 中保留的选择记录数 |
 | `CF_SOURCES` | 空 | 提供条目的 JSONL 文件或命令（见上）；需要 jq |
-| `CF_PREWARM` | `1` | 首次显示提示符和选中条目后，在后台准备文件来源的列表。设为 `0` 可关闭。命令来源始终按需运行。 |
+| `CF_PREWARM` | `1` | 首次显示提示符和选中条目后，在后台准备文件来源的列表（没有 `CF_SOURCES` 也会）。设为 `0` 可关闭。命令来源始终按需运行。没正常退出的 shell 留下的快照会被清理。 |
 | `CF_RUN_READ_ONLY` | 空 | `1`：Ctrl-X 只直接运行声明为只读的（见上） |
 | `CF_HISTORY_ONLY_MAX` | `50` | 不匹配任何 alias、函数或目录行的历史条目最多显示多少条 |
 

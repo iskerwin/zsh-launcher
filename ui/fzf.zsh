@@ -87,6 +87,15 @@ esac
 printf "${BL}${B}▍%s${R} ${G}›${R} ${C}%s${R}\n" "$name" "$label"
 [ -n "$file" ] && printf "  ${G}%s:%s${R}\n" "$(printf %s "$file" | sed "s|^$HOME|~|")" "$line"
 [ -n "$uses" ] && printf "  ${G}%s${R}\n" "$uses"
+# CF_RUN_READ_ONLY: E is the effects file; say whether ^X runs the entry or only puts it on the line
+if [ -n "${E-}" ] && [ "$t" != tool ]; then
+  case $ins in
+    *" ") x="inserts it (arguments to fill in)" ;;
+    *) eff=$(awk -F "\t" -v c="$ins" "\$1 == c { print \$2; exit }" "$E" 2>/dev/null)
+       case $eff in read) x="runs it (read-only)" ;; "") x="inserts it (not marked read-only)" ;; *) x="inserts it (changes: $eff)" ;; esac ;;
+  esac
+  printf "  ${G}^X %s${R}\n" "$x"
+fi
 [ -n "$desc" ] && printf "\n  %s\n" "$desc"
 [ -n "$now" ] && { section now; sh -c "$now" 2>&1 | sed "s/^/  /"; }
 case $t in
@@ -116,11 +125,10 @@ case $ed in
 esac
 '
 
-# Keys of the map, into $reply: Tab opens a tool or a command, Alt-← (or Backspace with nothing typed) goes back,
-# Enter opens a tool that has no command of its own, and typing searches the commands too
-cf::map_keys() {
+# The map's files that do not change while the picker is open, written with the lists (so a snapshot has them):
+# each tool's label, query.zsh, open.zsh (Tab) and change (typing). They take the directory as an argument.
+cf::map_scripts() {
   local dir=$1 domain name
-  local cur='"${FZF_PROMPT%% ❯*}"'
   while IFS=$'\t' read -r domain name _; do
     _ui_fzf_label grn " $CF_ICON[command]  $domain › $name"
     print -rn -- $REPLY > "$dir/label-$domain › $name"
@@ -139,6 +147,13 @@ print -rn -- "clear-query+"; FZF_QUERY= sh $1/jump "$REPLY" $1'
 else
   printf "reload-sync(cat \"%s/view-%s\")+search:" "$3" "$2"
 fi' > $dir/change
+}
+
+# Keys of the map, into $reply: Tab opens a tool or a command, Alt-← (or Backspace with nothing typed) goes back,
+# Enter opens a tool that has no command of its own, and typing searches the commands too
+cf::map_keys() {
+  local dir=$1
+  local cur='"${FZF_PROMPT%% ❯*}"'
   local open="zsh -f '$dir/open.zsh' '$dir' {1} {10} {8} $cur"
   local back="f='$dir'/up-$cur; [ -f \"\$f\" ] && { printf clear-query+; FZF_QUERY= sh '$dir/jump' \"\$(cat \"\$f\")\" '$dir'; }"
   reply=( --bind="tab:transform:$open" --bind="alt-left:transform:$back" --bind="alt-b:transform:$back"
@@ -149,15 +164,19 @@ fi' > $dir/change
 }
 
 # The map's answer, from fzf's output with the query in front: the key and the line. A key pressed while fast typing is
-# still being answered takes a line of the list before it; then the best match for what was typed is meant instead
+# still being answered takes a line of the list before it; then the best match for what was typed is meant instead.
+# fzf (--ansi) prints the line without its colors, so only the fields before the display (1-12) are compared
 cf::map_answer() {
   local dir=$1 view
-  local -a out=( "${(@f)2}" )
+  local -a out=( "${(@f)2}" ) fields
   local q=$out[1] line=${out[3]-}
-  if [[ -n $q ]]; then
+  if [[ -n $q && -s $dir/asked ]]; then   # asked: written when query.zsh answered what was typed
     view=$(<$dir/asked)
     zsh -f $dir/query.zsh $dir "$view" "$q"
-    if [[ -s $dir/found ]] && ! command grep -qxF -- "$line" $dir/found; then line=$(head -1 $dir/found); fi
+    fields=( "${(@ps:\t:)line}" )
+    if [[ -s $dir/found ]] && ! cut -f1-12 $dir/found | command grep -qxF -- "${(pj:\t:)fields[1,12]}"; then
+      line=$(head -1 $dir/found)
+    fi
   fi
   print -r -- "${out[2]-}"
   print -r -- "$line"
@@ -257,7 +276,7 @@ printf "change-prompt(%s %s )+reload(cat \"%s/%s\")+%schange-input-label:%s" "$1
     --bind="ctrl-r:transform:$hist" \
     "${jumps[@]}" "${maps[@]}" \
     --bind="ctrl-o:execute:$CF_OPEN" \
-    --preview="$CF_PREVIEW" \
+    --preview="${CF_RUN_READ_ONLY:+E=${(qq)dir}/effects; }$CF_PREVIEW" \
     --preview-window='right,45%,wrap,<100(down,45%,wrap)' \
     "${newer[@]}" )
   if [[ -z ${maps[(r)--print-query]-} ]]; then
