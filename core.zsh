@@ -294,7 +294,10 @@ command_finder() {
     CF_HOME=$tabs[1]
     result=$(cf::fzf $dir "${tabs[@]:1}" < $dir/view-All)
     if [[ -n ${CF_RUN_READ_ONLY-} && -s $dir/effects ]]; then
-      effect=$($CF_AWK -F '\t' -v c="${${"${(@ps:\t:)${${(@f)result}[2]}}"[8]}% }" '$1 == c { print $2; exit }' $dir/effects)
+      # Every line about the command must say read: one that disagrees or is damaged means not known
+      effect=$(CF_SELECTED="${${"${(@ps:\t:)${${(@f)result}[2]}}"[8]}% }" $CF_AWK -F '\t' '
+        $1 == ENVIRON["CF_SELECTED"] { n++; if (NF != 2 || $2 != "read") bad = 1 }
+        END { if (n && !bad) print "read" }' $dir/effects)
     fi
   } always {
     command rm -rf -- "$dir"

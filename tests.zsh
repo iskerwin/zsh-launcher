@@ -511,6 +511,14 @@ for spec in 'net-ip|net-ip|' 'demo bills sort|demo bills sort |demo bills sort '
     command_finder
     assert "read only: $f[1]" "$f[3]" "$inserted"
 done
+# A second line that disagrees, or a damaged one, means it is not known to read only
+for extra in $'net-ip\tmove' $'net-ip\tread\tx' 'net-ip'; do
+    inserted='' ran=''
+    net-ip() { ran=net-ip; }
+    cf::fzf() { builtin print -r -- $extra >> $1/effects; builtin print -r -- $'ctrl-x\ncommand\tnet-ip\t\t\t\t\t\tnet-ip'; }
+    command_finder
+    assert "read only: conflicting effect (${extra//$'\t'/ })" '|net-ip' "$ran|$inserted"
+done
 # cf::group and cf::tag show no map, but still run what is declared read-only
 for launcher in 'cf::group net' 'cf::tag work-tools'; do
     inserted='' ran=''
